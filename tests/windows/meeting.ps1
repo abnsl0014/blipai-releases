@@ -18,7 +18,9 @@
 function Meeting-Stage {
   $P = 'Meeting:'
   $scriptJson = Join-Path $PSScriptRoot '..\meeting-script.json'
-  if (-not (App-Has 'meeting-notes/session')) { Record SKIP "$P meeting notes" 'this version has no meeting notes'; return }
+  # Look in the asar's header, which lists every packaged folder: release builds obfuscate
+  # main.js, so the require('./meeting-notes/session') text isn't there to find.
+  if (-not (App-Has '"meeting-notes":{"files":')) { Record SKIP "$P meeting notes" 'this version has no meeting notes'; return }
   $config = App-Config
   $userData = Split-Path $config
   $modelsDir = Join-Path $userData 'models'
@@ -61,6 +63,19 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
   Start-Sleep -Seconds 12
   if (-not (App-Running)) { Record FAIL "$P app runs with meeting notes on" 'the app exited'; Collect-CrashReports; return }
   $ready = Select-String -Path (App-Log) -Pattern 'ready \(beta access' | Select-Object -Last 1 | ForEach-Object { $_.Line -replace '^.*ready', 'ready' }
+  if ("$ready" -notmatch 'beta access: true' -and "$baked" -notmatch 'meeting_notes') {
+    # Neither the test account nor this build is in the beta. Beta users run this same
+    # code, so turn the beta on with the app's own override (BLIP_BETA_FEATURES) and say so.
+    # A build with meeting_notes baked in must not need this: it fails below instead.
+    Stop-App | Out-Null
+    $env:BLIP_BETA_FEATURES = 'meeting_notes'
+    Launch | Out-Null
+    Remove-Item Env:BLIP_BETA_FEATURES -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 12
+    if (-not (App-Running)) { Record FAIL "$P app runs with meeting notes on" 'the app exited'; Collect-CrashReports; return }
+    Record INFO "$P beta access" 'from BLIP_BETA_FEATURES=meeting_notes: the test account isn''t in the beta and this build has none baked in'
+    $ready = Select-String -Path (App-Log) -Pattern 'ready \(beta access' | Select-Object -Last 1 | ForEach-Object { $_.Line -replace '^.*ready', 'ready' }
+  }
   if ("$ready" -match 'beta access: true, enabled: true') { Record PASS "$P turned on, with beta access" "$ready" }
   else { Record FAIL "$P turned on, with beta access" "app logged: $(if ($ready) { $ready } else { 'nothing' }); without the beta (account flag or a test build's beta_features) the shortcut does nothing"; return }
 

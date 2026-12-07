@@ -29,8 +29,8 @@ signed_in() {
   local config; config=$(app_config)
   [ -n "$config" ] && python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("authToken") else 1)' "$config"
 }
-launch() {  # like launch_app, keeping the app's stdout/stderr (console.error survives in release builds)
-  open --stdout "$OUT/app-stdout.log" --stderr "$OUT/app-stderr.log" -a "$APP"
+launch() {  # like launch_app, keeping the app's stdout/stderr (console.error survives in release builds); LAUNCH_ENV=NAME=VALUE adds one variable
+  open ${LAUNCH_ENV:+--env "$LAUNCH_ENV"} --stdout "$OUT/app-stdout.log" --stderr "$OUT/app-stderr.log" -a "$APP"
   wait_until 30 app_running
 }
 ui_dump() {  # ui_dump NAME [WINDOW] → $OUT/ui-NAME.txt (Chromium can take a moment to build its tree)

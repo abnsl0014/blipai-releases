@@ -19,7 +19,9 @@
 meeting_stage() {
   local P="Meeting:"
   local script_json="$here/../meeting-script.json"
-  if ! app_has 'meeting-notes/session'; then
+  # Look in the asar's header, which lists every packaged folder: release builds obfuscate
+  # main.js, so the require('./meeting-notes/session') text isn't there to find.
+  if ! app_has '"meeting-notes":{"files":'; then
     record SKIP "$P meeting notes" "this version has no meeting notes"
     return 0
   fi
@@ -69,6 +71,17 @@ PY
   sleep 12
   if ! app_running; then record FAIL "$P app runs with meeting notes on" "the app exited"; collect_crash_reports; return 0; fi
   local ready; ready=$(grep -a 'ready (beta access' "$(app_log)" 2>/dev/null | tail -n 1 | sed 's/.*ready/ready/' | cut -c1-80)
+  if ! grep -q 'beta access: true' <<< "$ready" && ! grep -q 'meeting_notes' <<< "$baked"; then
+    # Neither the test account nor this build is in the beta. Beta users run this same
+    # code, so turn the beta on with the app's own override (BLIP_BETA_FEATURES) and say so.
+    # A build with meeting_notes baked in must not need this: it fails below instead.
+    quit_app || pkill -9 -x "$APP_PROCESS"
+    LAUNCH_ENV=BLIP_BETA_FEATURES=meeting_notes launch
+    sleep 12
+    if ! app_running; then record FAIL "$P app runs with meeting notes on" "the app exited"; collect_crash_reports; return 0; fi
+    record INFO "$P beta access" "from BLIP_BETA_FEATURES=meeting_notes: the test account isn't in the beta and this build has none baked in"
+    ready=$(grep -a 'ready (beta access' "$(app_log)" 2>/dev/null | tail -n 1 | sed 's/.*ready/ready/' | cut -c1-80)
+  fi
   if grep -q 'beta access: true, enabled: true' <<< "$ready"; then record PASS "$P turned on, with beta access" "$ready"
   else record FAIL "$P turned on, with beta access" "app logged: ${ready:-nothing}; without the beta (account flag or a test build's beta_features) the shortcut does nothing"; return 0; fi
 
