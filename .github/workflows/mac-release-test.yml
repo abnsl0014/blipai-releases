@@ -23,6 +23,11 @@ on:
         description: "Release tag to test, e.g. v0.5.10 (drafts work). Empty = the latest published release."
         required: false
         default: ""
+      runner:
+        description: "Run on one runner only, e.g. macos-15-intel (a baseline, or a retry when one runner type had no capacity)."
+        type: choice
+        options: [all, macos-15, macos-26, macos-15-intel]
+        default: all
   push:
     paths:
       - "tests/mac/**"
@@ -47,7 +52,8 @@ jobs:
       matrix:
         # Apple silicon on macOS 15 and 26, and Intel (the DMG's x86_64 half). All are
         # standard runners, free on a public repo; the -large/-xlarge ones are not.
-        os: [macos-15, macos-26, macos-15-intel]
+        # Run workflow's runner input picks one; push and release runs use all of them.
+        os: ${{ fromJSON(inputs.runner && inputs.runner != 'all' && format('["{0}"]', inputs.runner) || '["macos-15","macos-26","macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     # The meeting check (meeting.sh/.ps1) adds up to ~30 min: a 600 MB model download
     # and transcription on the runner's CPU.
