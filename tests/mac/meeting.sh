@@ -206,6 +206,12 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"
+  # What the app remembered for its next meeting: the transcriber profile that worked, and
+  # its speed verdict ('too-slow' from 'meeting' when even the CPU build couldn't keep up).
+  local key
+  for key in meetingNotesSpeed meetingNotesGpuProfile; do
+    record INFO "$P saved $key" "$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); print("none" if v is None else json.dumps(v, separators=(",", ":")))' "$config" "$key" 2>/dev/null)"
+  done
   grep -a -E '\[Meeting(STT|Audio|Notes)?\]|meeting' "$(app_log)" 2>/dev/null | tail -n 200 > "$OUT/meeting-log.txt"
   # The same lines in the job log, redacted as report.sh does, so a failure can be read
   # without downloading the artifact.

@@ -193,6 +193,12 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
   }
   $err = Get-Content (Join-Path $OUT 'meeting-check.err') -ErrorAction SilentlyContinue
   if ($err) { Record FAIL "$P meeting check ran" (($err | Select-Object -Last 2) -join ' ') }
+  # What the app remembered for its next meeting: the transcriber profile that worked, and
+  # its speed verdict ('too-slow' from 'meeting' when even the CPU build couldn't keep up).
+  foreach ($key in 'meetingNotesSpeed', 'meetingNotesGpuProfile') {
+    $v = Config-Value $key
+    Record INFO "$P saved $key" $(if ($null -ne $v) { ($v | ConvertTo-Json -Compress -Depth 4) } else { 'none' })
+  }
   $meetingLog = Join-Path $OUT 'meeting-log.txt'
   Select-String -Path (App-Log) -Pattern '\[Meeting|meeting' | Select-Object -Last 200 | ForEach-Object { $_.Line } | Set-Content $meetingLog
   # The same lines in the job log, redacted as report.ps1 does, so a failure can be read
