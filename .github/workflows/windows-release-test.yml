@@ -22,6 +22,7 @@ on:
   push:
     paths:
       - "tests/windows/**"
+      - "tests/meeting-*"
       - ".github/workflows/windows-release-test.yml"
 
 permissions:
@@ -42,7 +43,9 @@ jobs:
       matrix:
         os: [windows-2025, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    # The meeting check (meeting.sh/.ps1) adds up to ~30 min: a 600 MB model download
+    # and transcription on the runner's CPU.
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh
@@ -67,7 +70,7 @@ jobs:
         run: ./tests/windows/install-app.ps1
 
       - name: Launch, sign in, dictate, quit
-        timeout-minutes: 25
+        timeout-minutes: 60
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}

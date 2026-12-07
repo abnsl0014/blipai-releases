@@ -26,6 +26,7 @@ on:
   push:
     paths:
       - "tests/mac/**"
+      - "tests/meeting-*"
       - ".github/workflows/mac-release-test.yml"
 
 permissions:
@@ -48,7 +49,9 @@ jobs:
         # standard runners, free on a public repo; the -large/-xlarge ones are not.
         os: [macos-15, macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    # The meeting check (meeting.sh/.ps1) adds up to ~30 min: a 600 MB model download
+    # and transcription on the runner's CPU.
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -77,7 +80,7 @@ jobs:
         run: bash tests/mac/grant-permissions.sh
 
       - name: Launch, sign in, dictate, quit
-        timeout-minutes: 25
+        timeout-minutes: 60
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}

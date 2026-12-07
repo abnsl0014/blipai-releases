@@ -21,6 +21,7 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | Updater files | `verify-release.ps1` | `latest.yml` names this version; its files are on the release with that size and sha512; the blockmap for differential updates is there. An unsigned installer is a warning. |
 | Update path and install | `install-app.ps1` | On the latest published release: installs the previous one, launches it, and checks that its updater is offered this version. Then installs this release with `/S` (per user, no admin), and checks the version, signature, Installed apps entry, Start menu and desktop shortcuts and `WinKeyServer.exe`. A failed installer is retried once; each failure is a warning with the crash Windows logged. |
 | The app | `run-app.ps1` | See below. |
+| Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.ps1` | The job summary; fails the job if any check failed. |
 
 `run-app.ps1` checks, in order:
@@ -36,6 +37,26 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 4. **Session ended (0.5.10+).** With the session ended on the server and an expired token
    in the app, the shortcut shows "You're signed out", and **Sign in** starts signing in.
 5. **Quit**, the key listener exits, and relaunching with the ended session shows sign-in.
+
+The **App version** check compares the exe's file version with the release. A Windows file
+version holds only numbers, so for a pre-release tag (`v0.5.12-beta.1`) it compares the
+numeric part (0.5.12), and checks the full version in the app's own `package.json` inside
+`app.asar` and on the Installed apps entry.
+
+### Meeting notes
+
+`meeting.ps1` runs after the dictation checks; it is the Windows half of the Mac test's
+meeting check (see [the Mac README](../mac/README.md#meeting-notes) for the steps and the
+limits), with Win+Alt+M as the shortcut, a 25-minute wait for done, and two differences
+that come from the runner:
+
+- **One cable for both channels.** Everything plays on CABLE Input, which the app records
+  as the call's audio (loopback) and which also comes back on the mic. So the mic lines
+  are copies of the call audio, and the check is that the app marks them as echoes and
+  shows each line once, rather than "your side is transcribed".
+- **No GPU.** The transcriber's Vulkan build falls back to the CPU build, which is the
+  case 0.5.12 fixes for customers on PCs without a usable GPU; the timings show what that
+  costs.
 
 For the overlay's buttons (Open Settings, Sign in) it also checks that a real mouse
 click works, separately from what the button does: the test clicks twice with the mouse,

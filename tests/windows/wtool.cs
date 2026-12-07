@@ -14,7 +14,7 @@
 //   wtool uia-press PROCESS LABEL [--until-gone]
 //                                   click the first button whose name contains LABEL
 //   wtool screenshot FILE           PNG of the whole screen
-//   wtool speak-file FILE TEXT      synthesize TEXT (Windows' built-in voice) to a WAV file
+//   wtool speak-file FILE TEXT [female|male]  synthesize TEXT (Windows' built-in voice) to a WAV file; prints the voice
 //   wtool play FILE                 play a WAV on the default output and wait until it ends
 using System;
 using System.Collections.Generic;
@@ -46,7 +46,7 @@ static class WTool
     static readonly Dictionary<string, ushort> Vk = new Dictionary<string, ushort> {
         { "ctrl", 0xA2 }, { "win", 0x5B }, { "shift", 0xA0 }, { "alt", 0xA4 },
         { "space", 0x20 }, { "escape", 0x1B }, { "return", 0x0D }, { "tab", 0x09 },
-        { "a", 0x41 }, { "v", 0x56 }, { "z", 0x5A }, { "delete", 0x2E },
+        { "a", 0x41 }, { "m", 0x4D }, { "v", 0x56 }, { "z", 0x5A }, { "delete", 0x2E },
     };
 
     static void Key(string name, bool down)
@@ -403,10 +403,16 @@ static class WTool
             else if (cmd == "minimize" && a.Length == 2) Minimize(a[1]);
             else if (cmd == "uia-press" && (a.Length == 3 || (a.Length == 4 && a[3] == "--until-gone"))) UiaPress(a[1], a[2], a.Length == 4);
             else if (cmd == "screenshot" && a.Length == 2) Screenshot(a[1]);
-            else if (cmd == "speak-file" && a.Length == 3) {
+            else if (cmd == "speak-file" && (a.Length == 3 || a.Length == 4)) {
                 using (var s = new System.Speech.Synthesis.SpeechSynthesizer()) {
+                    // Optional 4th argument: "female" or "male", for a second speaker (the
+                    // meeting check). Falls back to the default voice if there is no such voice.
+                    if (a.Length == 4) {
+                        try { s.SelectVoiceByHints(a[3] == "male" ? System.Speech.Synthesis.VoiceGender.Male : System.Speech.Synthesis.VoiceGender.Female); } catch { }
+                    }
                     s.SetOutputToWaveFile(a[1]);
                     s.Speak(a[2]);
+                    Console.WriteLine(s.Voice.Name);
                 }
             }
             else if (cmd == "play" && a.Length == 2) {

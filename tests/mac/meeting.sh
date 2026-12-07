@@ -1,0 +1,209 @@
+# Meeting notes (beta): a scripted two-person meeting, recorded and transcribed on this Mac.
+# Sourced by run-app.sh after the dictation checks, while the test account is signed in;
+# it uses run-app.sh's helpers (launch, ui_dump, press, app_has).
+#
+#   1. Turns meeting notes on, as a person does in the Meetings tab (Turn On, with its
+#      consent), and downloads the two speech models the app's own Download fetches, from
+#      the same URLs, into the app's models folder.
+#   2. Starts a meeting with the meeting shortcut (Option+M).
+#   3. Plays tests/meeting-script.json: "Them" on the default output, which the app records
+#      as the call's audio (system-audio tap), and "You" into the virtual mic, with
+#      alternating turns, one overlap, a pause, and a reply that repeats the other side's
+#      words. A date, a number and an owner are planted in it.
+#   4. Stops with the same shortcut and follows the meeting to "done": the HUD's
+#      "Meeting saved" prompt, and the Meetings tab's "Transcribing… about N min left"
+#      while there's a backlog, then "Writing notes…".
+#   5. Checks the saved meeting JSON and recording (tests/meeting-check.py) and writes the
+#      timings to the job summary.
+
+meeting_stage() {
+  local P="Meeting:"
+  local script_json="$here/../meeting-script.json"
+  if ! app_has 'meeting-notes/session'; then
+    record SKIP "$P meeting notes" "this version has no meeting notes"
+    return 0
+  fi
+  local config userdata models_dir
+  config=$(app_config)
+  userdata=$(dirname "$config")
+  models_dir="$userdata/models"
+  mkdir -p "$models_dir"
+
+  # Beta access: the account's beta flag, or a test build's baked-in build-flags.json.
+  local log_path; log_path=$(app_log)
+  local beta_line; beta_line=$(grep -a 'beta access:' "$log_path" 2>/dev/null | tail -n 1 | sed 's/.*\] //' | cut -c1-120)
+  local baked; baked=$(grep -a 'TEST BUILD: beta features baked in' "$log_path" 2>/dev/null | tail -n 1 | sed 's/.*TEST BUILD/TEST BUILD/' | cut -c1-120)
+  record INFO "$P beta access" "${beta_line:-not logged}${baked:+; $baked}"
+
+  # 1. Models, from the URLs in the app's models.js (what its Download button fetches).
+  local f url size
+  while read -r f url size; do
+    if [ "$(stat -f %z "$models_dir/$f" 2>/dev/null)" != "$size" ]; then
+      retry curl -fsSL --max-time 900 -o "$models_dir/$f" "$url" || true
+    fi
+    if [ "$(stat -f %z "$models_dir/$f" 2>/dev/null)" = "$size" ]; then
+      record PASS "$P speech model in place: $f" "$size bytes"
+    else
+      record FAIL "$P speech model in place: $f" "download failed ($(stat -f %z "$models_dir/$f" 2>/dev/null || echo 0) of $size bytes)"
+      return 0
+    fi
+  done << 'MODELS'
+ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin 574041195
+ggml-silero-v5.1.2.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin 885098
+MODELS
+
+  # Turn it on (Meetings tab → Turn On → the consent dialog's Turn On saves consentAt).
+  # The app reads its settings at launch to register the shortcut, so quit and relaunch.
+  quit_app || pkill -9 -x "$APP_PROCESS"
+  python3 - "$config" << 'PY'
+import json, sys, time
+path = sys.argv[1]
+cfg = json.load(open(path))
+mn = cfg.get("meetingNotes") or {}
+mn.update(enabled=True, consentAt=int(time.time() * 1000))
+cfg["meetingNotes"] = mn
+json.dump(cfg, open(path, "w"))
+PY
+  record INFO "$P turned on" "meetingNotes.enabled and consentAt set in the app's settings, as its Turn On does"
+  launch
+  sleep 12
+  if ! app_running; then record FAIL "$P app runs with meeting notes on" "the app exited"; collect_crash_reports; return 0; fi
+  local ready; ready=$(grep -a 'ready (beta access' "$(app_log)" 2>/dev/null | tail -n 1 | sed 's/.*ready/ready/' | cut -c1-80)
+  if grep -q 'beta access: true, enabled: true' <<< "$ready"; then record PASS "$P turned on, with beta access" "$ready"
+  else record FAIL "$P turned on, with beta access" "app logged: ${ready:-nothing}; without the beta (account flag or a test build's beta_features) the shortcut does nothing"; return 0; fi
+
+  # 3a. The voices: two speakers, so the transcript reads as a conversation.
+  local them_voice=Samantha you_voice=Daniel
+  say -v "$them_voice" -o "$RUNNER_TEMP/voice-check.aiff" "test" 2> /dev/null || them_voice=""
+  say -v "$you_voice" -o "$RUNNER_TEMP/voice-check.aiff" "test" 2> /dev/null || you_voice=""
+  local n=0 who text file
+  local -a files whos overlaps pauses
+  while IFS=$'\t' read -r who text overlap pause; do
+    n=$((n + 1))
+    file="$RUNNER_TEMP/meeting-turn-$n.aiff"
+    local voice; [ "$who" = them ] && voice=$them_voice || voice=$you_voice
+    local try
+    for try in 1 2 3; do
+      with_timeout 60 say ${voice:+-v "$voice"} -o "$file" "$text"
+      [ "$(speech_tenths "$file")" -ge 5 ] && break
+    done
+    files+=("$file"); whos+=("$who"); overlaps+=("$overlap"); pauses+=("$pause")
+  done < <(python3 -c '
+import json, sys
+for t in json.load(open(sys.argv[1]))["turns"]:
+    print("\t".join([t["who"], t["text"], str(t.get("overlap_with_next", 0)), str(t.get("pause_after", 0))]))
+' "$script_json")
+  local out_dev; out_dev=$(SwitchAudioSource -c -t output)
+  record INFO "$P voices" "Them: ${them_voice:-default} on $out_dev (the default output, recorded as call audio); You: ${you_voice:-default} into BlackHole 2ch (the mic)"
+
+  # 2. Start with the shortcut.
+  local before; before=$(ls "$userdata/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
+  local t_start; t_start=$(now_ms)
+  "$KEYS" chord alt+m
+  local meeting=""
+  local deadline=$(( $(date +%s) + 25 ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    meeting=$(ls "$userdata/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
+    [ -n "$meeting" ] && [ "$meeting" != "$before" ] && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("status")=="recording" else 1)' "$meeting" 2>/dev/null && break
+    meeting=""
+    sleep 0.5
+  done
+  ui_dump meeting-start
+  local hud; hud=$(grep -v '^== window' "$OUT/ui-meeting-start.txt" 2>/dev/null | grep -iE 'meeting|record|limit|slow|download' | head -n 2 | tr '\n' '|')
+  if [ -z "$meeting" ]; then
+    ui_dump meeting-not-started
+    record FAIL "$P starts with the shortcut (Option+M)" "no recording meeting within 25 s; prompt: ${hud:-none}; app: $(grep -v '^== window' "$OUT/ui-meeting-not-started.txt" | grep -iE 'meeting|limit|slow|download|turn on' | head -n 3 | tr '\n' '|' | cut -c1-200)"
+    return 0
+  fi
+  record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(now_ms) - t_start )) ms${hud:+; prompt: $hud}"
+
+  # 3. The conversation.
+  sleep 2
+  local i pids=()
+  for i in "${!files[@]}"; do
+    local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$out_dev"
+    local len; len=$(speech_tenths "${files[$i]}")
+    local ov; ov=$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")
+    if [ "$ov" -gt 0 ]; then
+      # Overlap: the next turn starts before this one ends.
+      with_timeout 30 sox -q "${files[$i]}" -t coreaudio "$dev" &
+      pids+=($!)
+      sleep "$(python3 -c "print(max(0.5, ($len - $ov) / 10))")"
+    else
+      with_timeout 30 sox -q "${files[$i]}" -t coreaudio "$dev" || echo "$(date -u +%T) sox failed: turn $((i + 1))" >> "$OUT/sox-retries.txt"
+      sleep 0.6
+    fi
+    local pa; pa=$(python3 -c "print(float('${pauses[$i]}'))")
+    [ "$pa" != "0.0" ] && sleep "$pa"
+  done
+  wait "${pids[@]}" 2> /dev/null
+  sleep 2
+
+  # The Meetings tab shows the progress after Stop.
+  open -a "$APP"; sleep 2
+  local tab; tab=$(press "Meetings" "Blip AI")
+  record INFO "$P Meetings tab opened" "$(cut -c1-100 <<< "$tab")"
+
+  # 4. Stop.
+  local t_stop; t_stop=$(now_ms)
+  "$KEYS" chord alt+m
+  sleep 0.7
+  ui_dump meeting-stop
+  local stop_hud; stop_hud=$(grep -v '^== window' "$OUT/ui-meeting-stop.txt" 2>/dev/null | grep -iE 'meeting|transcrib|notes' | head -n 2 | tr '\n' '|')
+  local wall_ms=$((t_stop - t_start))
+
+  # Follow it to done. On a CPU-only runner every pass of the turbo model takes seconds
+  # to tens of seconds, so allow 20 minutes.
+  local seen_status="" seen_labels="" st="" t_transcribed="" t_notes="" t_done=""
+  deadline=$(( $(date +%s) + 1200 ))
+  local next_dump=0
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    st=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$meeting" 2>/dev/null)
+    case " $seen_status " in *" $st "*) ;; *) seen_status="$seen_status $st"; record INFO "$P status $st" "$(( ($(now_ms) - t_stop) / 1000 )) s after Stop" ;; esac
+    [ "$st" = writing-notes ] && [ -z "$t_transcribed" ] && t_transcribed=$(now_ms)
+    [ "$st" = done ] && { t_done=$(now_ms); break; }
+    if [ "$(date +%s)" -ge "$next_dump" ] && [ "$st" != recording ]; then
+      ui_dump meeting-progress "Blip AI" 2> /dev/null
+      local lbl; lbl=$(grep -oE 'Transcribing…( about [0-9]+ min left)?|Writing notes…' "$OUT/ui-meeting-progress.txt" 2>/dev/null | sort -u | tr '\n' '|')
+      [ -n "$lbl" ] && seen_labels="$seen_labels|$lbl"
+      next_dump=$(( $(date +%s) + 4 ))
+    fi
+    sleep 1
+  done
+  cp "$OUT/ui-meeting-progress.txt" "$OUT/ui-meeting-progress-last.txt" 2> /dev/null
+  if [ "$st" = done ]; then record PASS "$P reaches done" "$(( (t_done - t_stop) / 1000 )) s after Stop (statuses:$seen_status)"
+  else record FAIL "$P reaches done" "still '$st' 20 min after Stop (statuses:$seen_status)"; fi
+
+  # The progress text a person sees.
+  if [ -n "$stop_hud" ]; then record PASS "$P 'Meeting saved' prompt on Stop" "$stop_hud"
+  else record WARN "$P 'Meeting saved' prompt on Stop" "not read from the prompt window within 0.7 s"; fi
+  local labels; labels=$(tr '|' '\n' <<< "$seen_labels" | grep . | sort -u | tr '\n' '|')
+  local backlog; backlog=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("stats",{}).get("stt") or {}).get("maxBacklog",0))' "$meeting" 2>/dev/null)
+  if grep -q 'min left' <<< "$labels"; then record PASS "$P 'Transcribing… about N min left' while there's a backlog" "$labels"
+  elif grep -q 'transcribing' <<< "$seen_status"; then record FAIL "$P 'Transcribing… about N min left' while there's a backlog" "status was transcribing, the tab showed: ${labels:-nothing read} (max backlog $backlog)"
+  else record INFO "$P 'Transcribing… about N min left' while there's a backlog" "no backlog left at Stop on this runner (max backlog $backlog), so there was nothing to show"; fi
+  if grep -q 'Writing notes' <<< "$labels$stop_hud"; then record PASS "$P 'Writing notes…' after transcribing" "$labels"
+  elif grep -q 'writing-notes' <<< "$seen_status"; then record WARN "$P 'Writing notes…' after transcribing" "status was writing-notes but the text wasn't read in time (checked every ~5 s)"
+  else record INFO "$P 'Writing notes…' after transcribing" "no writing-notes status seen"; fi
+
+  # 5. The saved meeting.
+  cp "$meeting" "$OUT/meeting-$(basename "$meeting")" 2> /dev/null   # transcript of a scripted voice: nothing private
+  python3 "$here/../meeting-check.py" "$meeting" "$script_json" --platform mac --wall-ms "$wall_ms" \
+    --audio "${meeting%.json}.mp3" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
+  local status check detail
+  while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
+  [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"
+  grep -a -E '\[Meeting(STT|Audio|Notes)?\]|meeting' "$(app_log)" 2>/dev/null | tail -n 200 > "$OUT/meeting-log.txt"
+  {
+    echo "### Meeting notes timings (macOS $(sw_vers -productVersion), $(uname -m))"
+    echo
+    echo "| | |"; echo "|---|---|"
+    echo "| Start key to stop key | $((wall_ms / 1000)) s |"
+    echo "| Stop to transcribed | $( [ -n "$t_transcribed" ] && echo "$(( (t_transcribed - t_stop) / 1000 )) s" || echo '-') |"
+    echo "| Stop to done (notes) | $( [ -n "$t_done" ] && echo "$(( (t_done - t_stop) / 1000 )) s" || echo '-') |"
+    sed 's/^\(.*\)=\(.*\)$/| \1 | \2 |/' "$OUT/meeting-timings.txt" 2>/dev/null
+  } > "$OUT/meeting-summary.md"
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$OUT/meeting-summary.md" >> "$GITHUB_STEP_SUMMARY"
+  return 0
+}
+meeting_stage

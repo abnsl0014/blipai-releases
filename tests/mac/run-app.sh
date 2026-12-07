@@ -8,6 +8,7 @@
 #      dictating after the speakers change and after a new default mic appears, and,
 #      when the app has them (0.5.10+): the "No sound" notice and its Open Settings,
 #      a failed transcription kept as a Missed item with Save audio and Retry
+#   4i. meeting notes (beta, meeting.sh): a scripted two-person meeting through to notes
 #   5. (0.5.10+) the session ends while the app runs: "You're signed out" and Sign in
 #   6. quit: the app and its key listener exit; relaunching then shows sign-in
 # Speech comes from `say` into the virtual mic, keys from tests/mac/keys.swift.
@@ -427,6 +428,9 @@ if [ "$has_ptt" = "True" ] && [ "$has_handsfree" = "True" ]; then
 else
   record FAIL "Dictations saved to history" "$history_count entries; push-to-talk found: $has_ptt, hands-free found: $has_handsfree"
 fi
+
+# --- 4i. Meeting notes (beta): a scripted two-person meeting (meeting.sh) ---------
+source "$here/meeting.sh"
 
 # --- 5. The session ends while the app runs: "Sign in" notice (0.5.10+) ---------
 # What a user sees when their session can no longer be renewed. End this session on

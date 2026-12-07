@@ -45,8 +45,9 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | Update path | `update-from-previous.sh` | Installs the previous release, launches it, and checks that its updater is offered this version. Latest published release only, since the updater never sees drafts. |
 | Install | `install-app.sh` | DMG checksum and Applications shortcut. Version and universal binary. `codesign`, Gatekeeper and the stapled ticket. Mic and Apple Events entitlements and their Info.plist reasons. The `blipai://` scheme. A signed `MacKeyServer`. |
 | Updater files | `verify-release.sh` | `latest-mac.yml` names this version, and the zips it lists are on the release with that size. Downloaded files match its sha512. Each zip holds an app of this version for the right CPU, signed by the same identity as the installed app (what Squirrel.Mac checks before it swaps in an update). Gatekeeper rejecting a zip's app is a warning: updates skip Gatekeeper, but someone opening that zip by hand is blocked. |
-| Permissions | `grant-permissions.sh` | Grants Microphone, Accessibility, Input Monitoring and Automation of System Events, as a person does during onboarding. |
+| Permissions | `grant-permissions.sh` | Grants Microphone, Accessibility, Input Monitoring and Automation of System Events, as a person does during onboarding, and System Audio Recording, which meeting notes ask for the first time a meeting starts (the call's audio is recorded with a Core Audio tap). |
 | The app | `run-app.sh` | See below. |
+| Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 
 `run-app.sh` checks, in order:
@@ -71,10 +72,48 @@ sign-in and dictation are skipped with a warning, and everything else still runs
      fails (the transcription servers are blocked for a moment) becomes a **Missed**
      item whose **Save audio** writes the recording and whose **Retry** transcribes it
    - the dictations are saved to history
-5. **Quit.** The app quits and its key listener exits with it.
-6. **Session ended (0.5.10+).** With the session ended on the server and an expired
+5. **Meeting notes (beta)**, see below.
+6. **Quit.** The app quits and its key listener exits with it.
+7. **Session ended (0.5.10+).** With the session ended on the server and an expired
    token in the app, pressing Fn shows "You're signed out", and **Sign in** starts
    signing in again.
+
+### Meeting notes
+
+`meeting.sh` runs after the dictation checks, signed in. It skips itself on versions without
+meeting notes, and fails at once if the account has no beta access (test builds bake it in
+with the build workflows' `beta_features: meeting_notes`).
+
+1. **Turn on.** Sets the two settings the Meetings tab's Turn On saves (on, consent given),
+   and downloads the two speech models from the URLs the app's Download uses
+   (`ggml-large-v3-turbo-q5_0.bin`, 574 MB, and the Silero VAD) into the app's models
+   folder. Then it relaunches the app, which registers the meeting shortcut.
+2. **Start** with Option+M, the meeting shortcut, within the first 90 s after launch: the
+   app's speed check runs 90 s after launch and is skipped while a meeting is on.
+3. **A scripted meeting** (`tests/meeting-script.json`, about 75 s): "Them" in one voice
+   on the default output, which the app records as the call's audio, and "You" in another
+   voice into BlackHole 2ch, the mic. Alternating turns, one overlap, a 6 s pause, and a
+   reply that repeats the other side's words ("Okay, so we move the launch to next
+   week."). A date, a number and an owner are planted in it.
+4. **Stop** with Option+M; the "Meeting saved" prompt; then the Meetings tab's
+   "Transcribing… about N min left" while there's a backlog and "Writing notes…", until
+   the meeting is done (up to 20 minutes).
+5. **The saved meeting** (`<userData>/meeting-notes/m-….json`, checked by
+   `tests/meeting-check.py`): status done; both channels transcribed; each turn and the
+   whole script present (at least 60 % of each turn's words, 85 % overall: synthetic
+   voices over a digital path lose 2-5 % with Whisper, so a lower figure means a dropped or
+   hidden turn); the planted facts; the repeated-words reply shown as yours, not hidden as
+   an echo; no failed parts or give-up warning, no audio dropped, no silence padded after
+   the start, no clipped samples; the transcriber's timings; the MP3 recording within 3 s
+   of the meeting's length; and the AI notes, with the planted facts.
+
+The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
+and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing
+private) and the app's meeting log lines.
+
+If the runner's system-audio tap also hears what the test plays into the virtual mic,
+"your side is transcribed" and "the repeated-words reply" are warnings that say so, not
+failures: a real mic isn't played through the computer.
 
 Not covered, because a runner has no such hardware: the first dictation after the Mac
 wakes from sleep, and real Bluetooth or USB microphones connecting or disconnecting.
