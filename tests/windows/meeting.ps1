@@ -185,7 +185,18 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
   }
   $err = Get-Content (Join-Path $OUT 'meeting-check.err') -ErrorAction SilentlyContinue
   if ($err) { Record FAIL "$P meeting check ran" (($err | Select-Object -Last 2) -join ' ') }
-  Select-String -Path (App-Log) -Pattern '\[Meeting|meeting' | Select-Object -Last 200 | ForEach-Object { $_.Line } | Set-Content (Join-Path $OUT 'meeting-log.txt')
+  $meetingLog = Join-Path $OUT 'meeting-log.txt'
+  Select-String -Path (App-Log) -Pattern '\[Meeting|meeting' | Select-Object -Last 200 | ForEach-Object { $_.Line } | Set-Content $meetingLog
+  # The same lines in the job log, redacted as report.ps1 does, so a failure can be read
+  # without downloading the artifact.
+  Write-Host '::group::App log: meeting lines (last 80)'
+  Get-Content $meetingLog -Tail 80 -ErrorAction SilentlyContinue | ForEach-Object {
+    $_ -replace 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', '<jwt>' `
+       -replace '((access_|refresh_)?token)=[^&" ]+', '$1=<redacted>' `
+       -replace '(Bearer )[A-Za-z0-9._~+/-]+', '$1<redacted>' `
+       -replace '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>'
+  } | Write-Host
+  Write-Host '::endgroup::'
   $os = (Get-CimInstance Win32_OperatingSystem).Caption
   $summary = @("### Meeting notes timings ($os)", '', '| | |', '|---|---|',
     "| Start key to stop key | $([int]($wallMs / 1000)) s |",
