@@ -517,9 +517,13 @@ collect_crash_reports
 # Relaunching with that ended session asks the user to sign in again.
 if app_has 'id="status-action"'; then
   launch
-  sleep 15
-  if app_windows | grep -qi welcome; then record PASS "Relaunch with an ended session shows sign-in" "windows: $(app_windows)"
-  else record FAIL "Relaunch with an ended session shows sign-in" "windows: $(app_windows)"; fi
+  # Waits for it rather than looking once: 15 s after relaunch the Intel runner sometimes
+  # still showed only the main window (v0.5.11 and v0.5.12-beta.2 alike).
+  t0=$(date +%s)
+  welcome_shown() { app_windows | grep -qi welcome; }
+  if wait_until 45 welcome_shown; then
+    record PASS "Relaunch with an ended session shows sign-in" "after $(( $(date +%s) - t0 )) s; windows: $(app_windows)"
+  else record FAIL "Relaunch with an ended session shows sign-in" "after 45 s, windows: $(app_windows)"; fi
   quit_app || pkill -9 -x "$APP_PROCESS"
 fi
 exit 0
