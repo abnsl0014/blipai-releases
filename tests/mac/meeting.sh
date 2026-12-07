@@ -216,6 +216,18 @@ for t in json.load(open(sys.argv[1]))["turns"]:
     -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
   echo "::endgroup::"
+  # The transcriber host inherits the app's stdio, so whisper.cpp and ggml write their own
+  # errors (a GGML_ASSERT, a Metal command-buffer failure) to app-stderr.log: the reason
+  # behind an "exited with code 6" in the app log.
+  grep -a -n -i -B5 -E 'GGML_ASSERT|ggml_metal|command buffer|timeout|error|abort|fatal|signal|no GPU|whisper_init' \
+    "$OUT/app-stderr.log" 2>/dev/null | tail -n 150 > "$OUT/meeting-stderr.txt"
+  echo "::group::App stderr: transcriber errors ($(wc -l < "$OUT/app-stderr.log" 2>/dev/null | tr -d ' ') lines in all)"
+  sed -E \
+    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
+    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
+    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' "$OUT/meeting-stderr.txt"
+  echo "::endgroup::"
   {
     echo "### Meeting notes timings (macOS $(sw_vers -productVersion), $(uname -m))"
     echo

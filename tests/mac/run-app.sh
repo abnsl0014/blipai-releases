@@ -488,7 +488,27 @@ else
 fi
 
 # --- 6. Quit ------------------------------------------------------------------
-if quit_app; then record PASS "Quits" ""; else record FAIL "Quits" "still running 15 s after quit"; pkill -9 -x "$APP_PROCESS"; fi
+# With meeting audio still to transcribe (0.5.12+), Quit first asks "Blip is still
+# transcribing your meeting … Quit anyway?" [Keep transcribing] [Quit]. Answer Quit.
+if quit_app; then record PASS "Quits" ""
+else
+  ui_dump quit-prompt
+  prompt=$(grep -i -m1 'still transcribing' "$OUT/ui-quit-prompt.txt" 2>/dev/null)
+  if [ -n "$prompt" ]; then
+    record PASS "Quit while transcribing asks first" "$(cut -c1-140 <<< "$prompt")"
+    # The prompt's own window, so a "Quit" elsewhere can't take the press.
+    prompt_window=$(awk '/^== window: /{w=substr($0, 12)} tolower($0) ~ /still transcribing/{print w; exit}' "$OUT/ui-quit-prompt.txt")
+    pressed=$(if [ -n "$prompt_window" ]; then press "Quit" "$prompt_window"; else press "Quit"; fi)
+    if grep -q '^pressed "Quit' <<< "$pressed" && wait_until 15 bash -c "! pgrep -x '$APP_PROCESS'"; then
+      record PASS "Quits" "after Quit in the still-transcribing prompt"
+    else
+      record FAIL "Quits" "still running 15 s after Quit in the still-transcribing prompt; press: $(cut -c1-120 <<< "$pressed")"
+      pkill -9 -x "$APP_PROCESS"
+    fi
+  else
+    record FAIL "Quits" "still running 15 s after quit; windows: $(app_windows)"; pkill -9 -x "$APP_PROCESS"
+  fi
+fi
 sleep 2
 if key_server_running; then record FAIL "Key listener exits with the app" "MacKeyServer still running"
 else record PASS "Key listener exits with the app" ""; fi
