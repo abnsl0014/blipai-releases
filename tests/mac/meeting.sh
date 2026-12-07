@@ -207,6 +207,15 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"
   grep -a -E '\[Meeting(STT|Audio|Notes)?\]|meeting' "$(app_log)" 2>/dev/null | tail -n 200 > "$OUT/meeting-log.txt"
+  # The same lines in the job log, redacted as report.sh does, so a failure can be read
+  # without downloading the artifact.
+  echo "::group::App log: meeting lines (last 80)"
+  tail -n 80 "$OUT/meeting-log.txt" | sed -E \
+    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
+    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
+    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
+  echo "::endgroup::"
   {
     echo "### Meeting notes timings (macOS $(sw_vers -productVersion), $(uname -m))"
     echo
