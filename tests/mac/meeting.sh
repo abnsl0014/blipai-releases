@@ -16,6 +16,39 @@
 #   5. Checks the saved meeting JSON and recording (tests/meeting-check.py) and writes the
 #      timings to the job summary.
 
+# The app log's meeting lines, the transcriber's stderr and what the app saved for its next
+# meeting, in the job log (redacted as report.sh does), so a failure can be read without
+# downloading the artifact. Runs after the stage however it ended, including when a
+# meeting never started.
+show_meeting_log() {
+  # What the app remembered for its next meeting: the transcriber profile that worked, and
+  # its speed verdict ('too-slow' from 'meeting' when even the CPU build couldn't keep up).
+  local P="Meeting:" key
+  for key in meetingNotesSpeed meetingNotesGpuProfile; do
+    record INFO "$P saved $key" "$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); print("none" if v is None else json.dumps(v, separators=(",", ":")))' "$(app_config)" "$key" 2>/dev/null)"
+  done
+  grep -a -E '\[Meeting(STT|Audio|Notes)?\]|meeting|speed check' "$(app_log)" 2>/dev/null | tail -n 200 > "$OUT/meeting-log.txt"
+  echo "::group::App log: meeting lines (last 80)"
+  tail -n 80 "$OUT/meeting-log.txt" | sed -E \
+    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
+    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
+    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
+  echo "::endgroup::"
+  # The transcriber host inherits the app's stdio, so whisper.cpp and ggml write their own
+  # errors (a GGML_ASSERT, a Metal command-buffer failure) to app-stderr.log: the reason
+  # behind an "exited with code 6" in the app log.
+  grep -a -n -i -B5 -E 'GGML_ASSERT|ggml_metal|command buffer|timeout|error|abort|fatal|signal|no GPU|whisper_init' \
+    "$OUT/app-stderr.log" 2>/dev/null | tail -n 150 > "$OUT/meeting-stderr.txt"
+  echo "::group::App stderr: transcriber errors ($(wc -l < "$OUT/app-stderr.log" 2>/dev/null | tr -d ' ') lines in all)"
+  sed -E \
+    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
+    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
+    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' "$OUT/meeting-stderr.txt"
+  echo "::endgroup::"
+}
+
 meeting_stage() {
   local P="Meeting:"
   local script_json="$here/../meeting-script.json"
@@ -25,6 +58,7 @@ meeting_stage() {
     record SKIP "$P meeting notes" "this version has no meeting notes"
     return 0
   fi
+  MEETING_STAGE_RAN=1
   local config userdata models_dir
   config=$(app_config)
   userdata=$(dirname "$config")
@@ -70,13 +104,15 @@ PY
   launch
   sleep 12
   if ! app_running; then record FAIL "$P app runs with meeting notes on" "the app exited"; collect_crash_reports; return 0; fi
+  local beta_env=""
   local ready; ready=$(grep -a 'ready (beta access' "$(app_log)" 2>/dev/null | tail -n 1 | sed 's/.*ready/ready/' | cut -c1-80)
   if ! grep -q 'beta access: true' <<< "$ready" && ! grep -q 'meeting_notes' <<< "$baked"; then
     # Neither the test account nor this build is in the beta. Beta users run this same
     # code, so turn the beta on with the app's own override (BLIP_BETA_FEATURES) and say so.
     # A build with meeting_notes baked in must not need this: it fails below instead.
     quit_app || pkill -9 -x "$APP_PROCESS"
-    LAUNCH_ENV=BLIP_BETA_FEATURES=meeting_notes launch
+    beta_env=BLIP_BETA_FEATURES=meeting_notes
+    LAUNCH_ENV=$beta_env launch
     sleep 12
     if ! app_running; then record FAIL "$P app runs with meeting notes on" "the app exited"; collect_crash_reports; return 0; fi
     record INFO "$P beta access" "from BLIP_BETA_FEATURES=meeting_notes: the test account isn't in the beta and this build has none baked in"
@@ -109,26 +145,50 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   local out_dev; out_dev=$(SwitchAudioSource -c -t output)
   record INFO "$P voices" "Them: ${them_voice:-default} on $out_dev (the default output, recorded as call audio); You: ${you_voice:-default} into BlackHole 2ch (the mic)"
 
-  # 2. Start with the shortcut.
-  local before; before=$(ls "$userdata/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
-  local t_start; t_start=$(now_ms)
-  "$KEYS" chord alt+m
-  local meeting=""
-  local deadline=$(( $(date +%s) + 25 ))
-  while [ "$(date +%s)" -lt "$deadline" ]; do
-    meeting=$(ls "$userdata/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
-    [ -n "$meeting" ] && [ "$meeting" != "$before" ] && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("status")=="recording" else 1)' "$meeting" 2>/dev/null && break
-    meeting=""
-    sleep 0.5
+  # 2. Start with the shortcut. From 0.5.12 the app times one transcription pass after it's
+  # turned on (its speed check, logged as "speed check: …") and a Mac that fails it shows
+  # "too slow" instead of recording. A runner may fail it: record that, then mark the
+  # check passed and start again, so the meeting still runs on the transcriber's fallbacks.
+  local before t_start meeting="" hud="" speed_line="" attempt deadline
+  for attempt in 1 2; do
+    before=$(ls "$userdata/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
+    t_start=$(now_ms)
+    "$KEYS" chord alt+m
+    sleep 1.5
+    ui_dump "meeting-start-$attempt-hud"   # the HUD ("Starting meeting…", "Mac too slow") goes in seconds
+    deadline=$(( t_start / 1000 + 25 ))
+    while :; do   # at least once, however long the dump above took
+      meeting=$(ls "$userdata/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
+      [ -n "$meeting" ] && [ "$meeting" != "$before" ] && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("status")=="recording" else 1)' "$meeting" 2>/dev/null && break
+      meeting=""
+      [ "$(date +%s)" -ge "$deadline" ] && break
+      sleep 0.5
+    done
+    ui_dump "meeting-start-$attempt"
+    hud=$(cat "$OUT/ui-meeting-start-$attempt-hud.txt" "$OUT/ui-meeting-start-$attempt.txt" 2>/dev/null | grep -v '^== window' | grep -iE 'meeting|record|limit|slow|download|start' | awk '!seen[$0]++' | head -n 4 | tr '\n' '|' | cut -c1-240)
+    [ -n "$meeting" ] && break
+    speed_line=$(grep -a 'speed check' "$(app_log)" 2>/dev/null | tail -n 1 | sed 's/.*speed check/speed check/' | cut -c1-120)
+    [ "$attempt" = 2 ] && break
+    if python3 -c 'import json,sys; sys.exit(0 if (json.load(open(sys.argv[1])).get("meetingNotesSpeed") or {}).get("status")=="too-slow" else 1)' "$config" 2>/dev/null; then
+      if grep -qi 'too slow' <<< "$hud"; then record PASS "$P a Mac that failed the speed check says so instead of recording" "$speed_line; app showed: $hud"
+      else record FAIL "$P a Mac that failed the speed check says so instead of recording" "$speed_line; no 'too slow' shown: ${hud:-nothing}"; fi
+      quit_app || pkill -9 -x "$APP_PROCESS"
+      python3 -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)); c["meetingNotesSpeed"]["status"]="ok"; json.dump(c, open(p, "w"))' "$config"
+      LAUNCH_ENV=$beta_env launch
+      sleep 12
+      record INFO "$P speed check overridden" "meetingNotesSpeed set to ok and the app relaunched, so the meeting runs on the transcriber's own fallbacks"
+    else
+      # No refusal: the shortcut itself may have been missed. Say so and press it once more.
+      record WARN "$P the shortcut's first press starts a meeting" "no recording meeting within 25 s (${speed_line:-no speed check logged}); app showed: ${hud:-nothing}. Pressing it again"
+    fi
   done
-  ui_dump meeting-start
-  local hud; hud=$(grep -v '^== window' "$OUT/ui-meeting-start.txt" 2>/dev/null | grep -iE 'meeting|record|limit|slow|download' | head -n 2 | tr '\n' '|')
   if [ -z "$meeting" ]; then
-    ui_dump meeting-not-started
-    record FAIL "$P starts with the shortcut (Option+M)" "no recording meeting within 25 s; prompt: ${hud:-none}; app: $(grep -v '^== window' "$OUT/ui-meeting-not-started.txt" | grep -iE 'meeting|limit|slow|download|turn on' | head -n 3 | tr '\n' '|' | cut -c1-200)"
+    record FAIL "$P starts with the shortcut (Option+M)" "no recording meeting within 25 s${speed_line:+ ($speed_line)}; app showed: ${hud:-nothing}"
     return 0
   fi
-  record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(now_ms) - t_start )) ms${hud:+; prompt: $hud}"
+  # Timed by the meeting file's creation (the session writes it as recording starts), since
+  # the UI dumps above take seconds of their own.
+  record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(python3 -c 'import os, sys; print(int(os.stat(sys.argv[1]).st_birthtime * 1000))' "$meeting") - t_start )) ms${hud:+; prompt: $hud}"
 
   # 3. The conversation.
   sleep 2
@@ -206,34 +266,6 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"
-  # What the app remembered for its next meeting: the transcriber profile that worked, and
-  # its speed verdict ('too-slow' from 'meeting' when even the CPU build couldn't keep up).
-  local key
-  for key in meetingNotesSpeed meetingNotesGpuProfile; do
-    record INFO "$P saved $key" "$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); print("none" if v is None else json.dumps(v, separators=(",", ":")))' "$config" "$key" 2>/dev/null)"
-  done
-  grep -a -E '\[Meeting(STT|Audio|Notes)?\]|meeting' "$(app_log)" 2>/dev/null | tail -n 200 > "$OUT/meeting-log.txt"
-  # The same lines in the job log, redacted as report.sh does, so a failure can be read
-  # without downloading the artifact.
-  echo "::group::App log: meeting lines (last 80)"
-  tail -n 80 "$OUT/meeting-log.txt" | sed -E \
-    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
-    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
-    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
-    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
-  echo "::endgroup::"
-  # The transcriber host inherits the app's stdio, so whisper.cpp and ggml write their own
-  # errors (a GGML_ASSERT, a Metal command-buffer failure) to app-stderr.log: the reason
-  # behind an "exited with code 6" in the app log.
-  grep -a -n -i -B5 -E 'GGML_ASSERT|ggml_metal|command buffer|timeout|error|abort|fatal|signal|no GPU|whisper_init' \
-    "$OUT/app-stderr.log" 2>/dev/null | tail -n 150 > "$OUT/meeting-stderr.txt"
-  echo "::group::App stderr: transcriber errors ($(wc -l < "$OUT/app-stderr.log" 2>/dev/null | tr -d ' ') lines in all)"
-  sed -E \
-    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
-    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
-    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
-    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' "$OUT/meeting-stderr.txt"
-  echo "::endgroup::"
   {
     echo "### Meeting notes timings (macOS $(sw_vers -productVersion), $(uname -m))"
     echo
@@ -246,4 +278,6 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$OUT/meeting-summary.md" >> "$GITHUB_STEP_SUMMARY"
   return 0
 }
+MEETING_STAGE_RAN=
 meeting_stage
+[ -n "$MEETING_STAGE_RAN" ] && show_meeting_log
