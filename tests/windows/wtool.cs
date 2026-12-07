@@ -301,6 +301,19 @@ static class WTool
         return null;
     }
 
+    static AutomationElement FindText(AutomationElement root, string label)
+    {
+        AutomationElementCollection all;
+        try { all = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)); } catch { return null; }
+        foreach (AutomationElement t in all) {
+            string name = "";
+            bool offscreen = true;
+            try { name = (t.Current.Name ?? "").Trim(); offscreen = t.Current.IsOffscreen; } catch { }
+            if (!offscreen && string.Equals(name, label, StringComparison.OrdinalIgnoreCase)) return t;
+        }
+        return null;
+    }
+
     static bool StillShown(AutomationElement root, string label)
     {
         var b = FindButton(root, label);
@@ -316,8 +329,12 @@ static class WTool
     static void UiaPress(string process, string label, bool untilGone)
     {
         SetProcessDPIAware();   // UI Automation reports physical pixels
+        // Buttons first; then, unless --until-gone, a visible text that is exactly the label,
+        // for things a person clicks that aren't buttons (the dashboard's sidebar items are
+        // divs with an onclick, e.g. the Meetings tab).
+        for (int kind = 0; kind < (untilGone ? 1 : 2); kind++)
         foreach (var root in Roots(process)) {
-            var b = FindButton(root, label);
+            var b = kind == 0 ? FindButton(root, label) : FindText(root, label);
             if (b == null) continue;
             string name = "", where = "";
             try { name = b.Current.Name; where = root.Current.Name; } catch { }
@@ -362,7 +379,7 @@ static class WTool
             Console.WriteLine("no effect: \"" + name + "\" in " + where + " stayed after " + string.Join("; ", tried));
             return;
         }
-        Console.WriteLine("no button \"" + label + "\" in " + process); Environment.Exit(2);
+        Console.WriteLine("no button or text \"" + label + "\" in " + process); Environment.Exit(2);
     }
 
     static void Screenshot(string file)
