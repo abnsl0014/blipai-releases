@@ -149,9 +149,10 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   # turned on (its speed check, logged as "speed check: …") and a Mac that fails it shows
   # "too slow" instead of recording. A runner may fail it: record that, then mark the
   # check passed and start again, so the meeting still runs on the transcriber's fallbacks.
-  local before t_start meeting="" hud="" speed_line="" attempt deadline
+  local before t_start meeting="" hud="" speed_line="" attempt deadline log_lines limit
   for attempt in 1 2; do
     before=$(ls "$userdata/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
+    log_lines=$(wc -l < "$(app_log)" 2>/dev/null | tr -d ' '); log_lines=${log_lines:-0}
     t_start=$(now_ms)
     "$KEYS" chord alt+m
     sleep 1.5
@@ -165,6 +166,15 @@ for t in json.load(open(sys.argv[1]))["turns"]:
       sleep 0.5
     done
     ui_dump "meeting-start-$attempt"
+    # The backend's plan limit answers within 3 s of the start; at the limit the app shows
+    # "Meeting limit reached" and discards the meeting. Every test run's meeting counts
+    # toward the test account's limit, so say that plainly instead of waiting 20 minutes.
+    limit=$(tail -n +"$((log_lines + 1))" "$(app_log)" 2>/dev/null | grep -a -m1 'plan limit reached')
+    [ -z "$limit" ] && { sleep 4; limit=$(tail -n +"$((log_lines + 1))" "$(app_log)" 2>/dev/null | grep -a -m1 'plan limit reached'); }
+    if [ -n "$limit" ]; then
+      record FAIL "$P the test account has meetings left" "$(sed 's/^.*\] //' <<< "$limit" | cut -c1-120): the app discards every meeting until the plan's limit resets. Give the release-test account a plan with no meeting limit, then re-run"
+      return 0
+    fi
     hud=$(cat "$OUT/ui-meeting-start-$attempt-hud.txt" "$OUT/ui-meeting-start-$attempt.txt" 2>/dev/null | grep -v '^== window' | grep -iE 'meeting|record|limit|slow|download|start' | awk '!seen[$0]++' | head -n 4 | tr '\n' '|' | cut -c1-240)
     [ -n "$meeting" ] && break
     speed_line=$(grep -a 'speed check' "$(app_log)" 2>/dev/null | tail -n 1 | sed 's/.*speed check/speed check/' | cut -c1-120)

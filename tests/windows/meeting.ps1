@@ -137,6 +137,7 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
   $meeting = $null
   foreach ($attempt in 1, 2) {
     $before = @(Get-ChildItem $notesDir -Filter 'm-*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $logLines = @(Get-Content (App-Log) -ErrorAction SilentlyContinue).Count
     $tStart = Get-Date
     W keys chord win+alt+m | Out-Null
     Start-Sleep -Milliseconds 1500
@@ -148,6 +149,16 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
       else { Start-Sleep -Milliseconds 500 }
     } while ((Get-Date) -lt $deadline -and -not $meeting)
     Ui-Dump "meeting-start-$attempt"
+    # The backend's plan limit answers within 3 s of the start; at the limit the app shows
+    # "Meeting limit reached" and discards the meeting. Every test run's meeting counts
+    # toward the test account's limit, so say that plainly instead of waiting 20 minutes.
+    $limit = Get-Content (App-Log) -ErrorAction SilentlyContinue | Select-Object -Skip $logLines |
+      Where-Object { $_ -match 'plan limit reached' } | Select-Object -First 1
+    if (-not $limit) { Start-Sleep -Seconds 4; $limit = Get-Content (App-Log) -ErrorAction SilentlyContinue | Select-Object -Skip $logLines | Where-Object { $_ -match 'plan limit reached' } | Select-Object -First 1 }
+    if ($limit) {
+      Record FAIL "$P the test account has meetings left" "$($limit -replace '^.*\] ', ''): the app discards every meeting until the plan's limit resets. Give the release-test account a plan with no meeting limit, then re-run"
+      return
+    }
     $prompt = (@(Get-Content (Join-Path $OUT "ui-meeting-start-$attempt-hud.txt"), (Join-Path $OUT "ui-meeting-start-$attempt.txt") -ErrorAction SilentlyContinue) |
       Where-Object { $_ -match '(?i)meeting|limit|slow|download|start' } | Select-Object -Unique -First 4) -join '|'
     if ($meeting) { break }
