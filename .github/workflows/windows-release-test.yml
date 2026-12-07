@@ -19,6 +19,10 @@ on:
         description: "Release tag to test, e.g. v0.5.10 (drafts work). Empty = the latest published release."
         required: false
         default: ""
+      meeting_env:
+        description: "Optional BLIP_NAME=value the app gets for the meeting check, e.g. BLIP_WHISPER_VARIANT=default to time the CPU transcriber."
+        required: false
+        default: ""
   push:
     paths:
       - "tests/windows/**"
@@ -74,6 +78,7 @@ jobs:
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
+          MEETING_APP_ENV: ${{ inputs.meeting_env }}
         run: ./tests/windows/run-app.ps1
 
       - name: Report

@@ -54,9 +54,16 @@ that come from the runner:
   as the call's audio (loopback) and which also comes back on the mic. So the mic lines
   are copies of the call audio, and the check is that the app marks them as echoes and
   shows each line once, rather than "your side is transcribed".
-- **No GPU.** The transcriber's Vulkan build falls back to the CPU build, which is the
-  case 0.5.12 fixes for customers on PCs without a usable GPU; the timings show what that
-  costs.
+- **No GPU.** The transcriber's Vulkan build loads in about a second on the runner, but
+  its passes hang. On v0.5.12-beta.1 every pass hit the 180 s timeout and the meeting
+  gave up after four, still on Vulkan, which is what the app's fallback to the CPU build
+  has to handle (the case of customers on PCs without a usable GPU). The timings show what
+  the fallback costs.
+
+**Run workflow** also takes `meeting_env`: one `BLIP_NAME=value` the app gets for the
+meeting check, e.g. `BLIP_WHISPER_VARIANT=default` to run the transcriber on the CPU build
+from the start and time it. The app's meeting log lines are printed in the job log
+(redacted), as well as saved in the artifact.
 
 For the overlay's buttons (Open Settings, Sign in) it also checks that a real mouse
 click works, separately from what the button does: the test clicks twice with the mouse,

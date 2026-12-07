@@ -59,6 +59,14 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
 '@ | Set-Content -Path $turnOn -Encoding utf8
   python $turnOn $config
   Record INFO "$P turned on" 'meetingNotes.enabled and consentAt set in the app''s settings, as its Turn On does'
+  # The workflow's meeting_env input: one BLIP_NAME=value for the app from here on, e.g.
+  # BLIP_WHISPER_VARIANT=default to time the CPU transcriber. Cleared after the stage.
+  if ($env:MEETING_APP_ENV -match '^(BLIP_[A-Z0-9_]+)=([^\r\n]*)$') {
+    Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]
+    Record INFO "$P app environment" "$($Matches[1])=$($Matches[2]) (the run's meeting_env input)"
+  } elseif ($env:MEETING_APP_ENV) {
+    Record WARN "$P app environment" "meeting_env ignored: '$($env:MEETING_APP_ENV)' isn't BLIP_NAME=value"
+  }
   Launch | Out-Null
   Start-Sleep -Seconds 12
   if (-not (App-Running)) { Record FAIL "$P app runs with meeting notes on" 'the app exited'; Collect-CrashReports; return }
@@ -206,4 +214,7 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
   $summary | Set-Content (Join-Path $OUT 'meeting-summary.md')
   if ($env:GITHUB_STEP_SUMMARY) { $summary | Add-Content $env:GITHUB_STEP_SUMMARY }
 }
-Meeting-Stage
+try { Meeting-Stage }
+finally {
+  if ($env:MEETING_APP_ENV -match '^(BLIP_[A-Z0-9_]+)=') { Remove-Item -Path "Env:$($Matches[1])" -ErrorAction SilentlyContinue }
+}
