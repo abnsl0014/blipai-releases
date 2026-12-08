@@ -402,6 +402,11 @@ def main():
     have = all(k in stt for k in ("passes", "avgPassMs", "drainMs"))
     out("PASS" if have and stt.get("passes", 0) > 0 else "FAIL", P + "transcriber timings recorded (stats.stt)", json.dumps(stt)[:600])
     out("INFO", P + "audio rate", json.dumps(au.get("rate"))[:200])
+    if "systemRetries" in au or "systemStartedLateMs" in au:   # after beta.9: call audio retried after a failed start
+        late = au.get("systemStartedLateMs")
+        out("INFO", P + "call audio retried after a failed start",
+            f"retries {au.get('systemRetries')}; " + (f"started {late / 1000:.1f} s into the meeting" if isinstance(late, (int, float)) and late > 0
+                                                       else "it never started" if cap.get("system") != "on" else "started on time"))
     if "systemCapture" in au:   # the Mac call-audio helper's own counters
         sc = dict(au.get("systemCapture") or {})
         diag = sc.pop("diag", None)   # from 0.5.12-beta.7; the job log prints it in full
