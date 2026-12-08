@@ -35,6 +35,12 @@ show_meeting_log() {
     -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
   echo "::endgroup::"
+  local last; last=$(ls "$(dirname "$(app_config)")/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
+  if [ -n "$last" ]; then
+    echo "::group::Transcript of $(basename "$last") (the test's scripted voices)"
+    python3 "$here/../meeting-transcript.py" "$last" 2>&1 | tail -n 60
+    echo "::endgroup::"
+  fi
   # The transcriber host inherits the app's stdio, so whisper.cpp and ggml write their own
   # errors (a GGML_ASSERT, a Metal command-buffer failure) to app-stderr.log: the reason
   # behind an "exited with code 6" in the app log.

@@ -38,6 +38,12 @@ function Show-MeetingLog {
        -replace '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>'
   } | Write-Host
   Write-Host '::endgroup::'
+  $last = Get-ChildItem (Join-Path (Split-Path (App-Config)) 'meeting-notes') -Filter 'm-*.json' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+  if ($last) {
+    Write-Host "::group::Transcript of $($last.Name) (the test's scripted voices)"
+    python (Join-Path $PSScriptRoot '..\meeting-transcript.py') $last.FullName 2>&1 | Select-Object -Last 60 | Write-Host
+    Write-Host '::endgroup::'
+  }
 }
 
 function Meeting-Stage {
