@@ -51,8 +51,16 @@ show_meeting_log() {
     python3 -c '
 import json, sys
 m = json.load(open(sys.argv[1]))
+sc = ((m.get("stats") or {}).get("audio") or {}).get("systemCapture") or {}
+diag = sc.pop("diag", None)   # from 0.5.12-beta.7: printed in full below, kept out of the 4000 here
 for k in ("stats", "audio", "capture", "warnings", "stopReason", "status"):
     print(k + ": " + json.dumps(m.get(k), separators=(",", ":"))[:4000])
+if diag is not None:
+    print("::endgroup::")
+    lines = diag if isinstance(diag, list) else str(diag).splitlines()
+    print(f"::group::Call-audio helper diag (stats.audio.systemCapture.diag, {len(lines)} lines)")
+    for line in lines:
+        print(line if isinstance(line, str) else json.dumps(line, separators=(",", ":")))
 ' "$last" 2>&1
     echo "::endgroup::"
   fi
