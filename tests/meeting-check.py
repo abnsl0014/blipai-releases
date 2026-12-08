@@ -415,6 +415,21 @@ def main():
                 out("INFO", P + "call-audio device tap", (note or "no device_tap line")
                     + (f"; it carried sound the global tap had as silent at {', '.join(rescued)}" if rescued
                        else "; no moment where it carried sound the global tap missed"))
+            # From 0.5.12-beta.9: the helper rebuilds the tap while it reads exact zeros and
+            # another process plays. Did sound follow each rebuild within 6 s?
+            def sec(d):
+                m = re.match(r"(\d+)s\b", d)
+                return int(m.group(1)) if m else None
+            lines = [d for d in diag if isinstance(d, str) and sec(d) is not None]
+            rebuilt = [d for d in lines if " rebuilt" in d]
+            most = max((num(d, "rebuilds") or 0 for d in lines), default=0)
+            if rebuilt or most:
+                said = []
+                for d in rebuilt:
+                    t = sec(d)
+                    after = next((sec(x) for x in lines if x.split()[1:2] == ["sound"] and t <= sec(x) <= t + 6), None)
+                    said.append(f"{d} → " + (f"sound at {after}s" if after is not None else "no sound within 6 s"))
+                out("INFO", P + "call-audio tap rebuilds", f"rebuilds={most}; " + ("; ".join(said) if said else "no rebuilt notes"))
     out("INFO", P + "parts sent to the transcriber", f"segments {json.dumps(st.get('segments'))}, skipped as no speech {st.get('noSpeech')}, mic parts gated as echo {st.get('micGated')}"
         + (f", came back empty {json.dumps(st.get('emptyParts'))}" if 'emptyParts' in st else ""))
     if "mainLag" in st:   # from 0.5.12-beta.5: the longest the app's main process went unanswered
