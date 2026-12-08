@@ -404,6 +404,17 @@ def main():
         diag = sc.pop("diag", None)   # from 0.5.12-beta.7; the job log prints it in full
         out("INFO", P + "system capture (the helper's counters)", json.dumps(sc)[:400]
             + (f"; diag: {len(diag)} lines, in the job log's \"Call-audio helper diag\" group" if isinstance(diag, list) else ""))
+        if isinstance(diag, list):   # from 0.5.12-beta.8: a second tap on the default output device
+            note = next((d for d in diag if isinstance(d, str) and "device_tap" in d), None)
+            def num(d, key):
+                m = re.search(rf"\b{key}=(\d+)", d)
+                return int(m.group(1)) if m else None
+            rescued = [d.split()[0] for d in diag if isinstance(d, str)
+                       and num(d, "global") == 0 and (num(d, "device") or 0) > 0 and (num(d, "deviceCb") or 0) > 0]
+            if note or rescued:
+                out("INFO", P + "call-audio device tap", (note or "no device_tap line")
+                    + (f"; it carried sound the global tap had as silent at {', '.join(rescued)}" if rescued
+                       else "; no moment where it carried sound the global tap missed"))
     out("INFO", P + "parts sent to the transcriber", f"segments {json.dumps(st.get('segments'))}, skipped as no speech {st.get('noSpeech')}, mic parts gated as echo {st.get('micGated')}"
         + (f", came back empty {json.dumps(st.get('emptyParts'))}" if 'emptyParts' in st else ""))
     if "mainLag" in st:   # from 0.5.12-beta.5: the longest the app's main process went unanswered
