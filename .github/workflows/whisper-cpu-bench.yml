@@ -58,7 +58,9 @@ jobs:
       - name: Time one pass per setting (10 min limit each)
         run: |
           Set-Location $env:RUNNER_TEMP\bench
-          $script = Join-Path $env:GITHUB_WORKSPACE 'tests\windows\bench\whisper-cpu-bench.js'
+          # Next to node_modules: node resolves require() from the script's folder, not the cwd.
+          $script = Join-Path $env:RUNNER_TEMP 'bench\whisper-cpu-bench.js'
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'tests\windows\bench\whisper-cpu-bench.js') $script
           $cpus = [Environment]::ProcessorCount
           $cpuName = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
           $rows = @()
@@ -66,8 +68,12 @@ jobs:
             foreach ($model in 'ggml-base.bin', 'ggml-large-v3-turbo-q5_0.bin') {
               foreach ($threads in @(2, $cpus) | Select-Object -Unique) {
                 $p = Start-Process -FilePath node -ArgumentList "`"$script`"", $model, 'speech.wav', $threads, $variant -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+                $null = $p.Handle  # keeps ExitCode readable after WaitForExit
                 if (-not $p.WaitForExit(600000)) { $p.Kill($true); $line = "RESULT variant=$variant model=$model threads=$threads pass=>600000ms (killed)" }
-                else { $line = (Get-Content out.txt | Where-Object { $_ -match '^(RESULT|ERR)' }) -join ' ' }
+                else {
+                  $line = (Get-Content out.txt | Where-Object { $_ -match '^(RESULT|ERR)' }) -join ' '
+                  if (-not $line) { $line = "ERR variant=$variant model=$model threads=$threads exit=$($p.ExitCode): $((Get-Content err.txt -Tail 4) -join ' | ')" }
+                }
                 Write-Host $line
                 $rows += $line
               }
