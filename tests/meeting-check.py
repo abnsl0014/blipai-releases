@@ -277,6 +277,73 @@ def device_report(a, m):
         + ("; changes (time in the recording): " + "; ".join(changes[:40]) + (f"; … {len(changes) - 40} more" if len(changes) > 40 else "")
            if changes else "; no change while the test played"))
 
+def probe_report(a, m):
+    """per-turn-probe: player opens before the meeting (no tap) and with the meeting on (the
+    tap reads zeros), each a second of silence with a 6 s limit. Per phase: hangs, and the
+    p50, p95 and max open-to-exit time. For the opens during the meeting, the call-audio
+    helper's rebuild notes that fall inside each one (diag seconds count from when call
+    audio started, startedAt + startPadMs.system; whole seconds). The helper keeps its last
+    40 diag lines, so the test copies the meeting JSON right after the probe as well."""
+    if not a.probe or not os.path.exists(a.probe):
+        return
+    rows = []
+    for line in open(a.probe, encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) == 5 and all(x.lstrip("-").isdigit() for x in f[1:]):
+            rows.append((f[0], int(f[1]), int(f[2]), int(f[3]), int(f[4])))
+    if not rows:
+        return
+    started = int(m.get("startedAt") or 0)
+    def diag_of(meeting):
+        sc = ((meeting.get("stats") or {}).get("audio") or {}).get("systemCapture") or {}
+        d = sc.get("diag")
+        return [x for x in d if isinstance(x, str)] if isinstance(d, list) else []
+    def rebuilds(diag):   # (epoch ms of the diag second, note) for each rebuilt line
+        pad = (((m.get("stats") or {}).get("audio") or {}).get("startPadMs") or {}).get("system") or 0
+        got = []
+        for d in diag:
+            r = re.match(r"(\d+)s rebuilt: (#\d+)[^,]*?(?:, took (\d+) ms)?$", d) or re.match(r"(\d+)s rebuilt: (#\d+)", d)
+            if r:
+                got.append((started + pad + int(r.group(1)) * 1000, r.group(2) + (f" {r.group(3)} ms" if r.lastindex and r.lastindex >= 3 and r.group(3) else "")))
+        return got
+    diags = [diag_of(m)]
+    if a.probe_json and os.path.exists(a.probe_json):
+        try:
+            diags.insert(0, diag_of(json.load(open(a.probe_json, encoding="utf-8"))))
+        except (OSError, ValueError):
+            pass
+    notes = sorted(set(r for d in diags for r in rebuilds(d)))
+    pad = (((m.get("stats") or {}).get("audio") or {}).get("startPadMs") or {}).get("system") or 0
+    seen = sorted(started + pad + int(x.group(1)) * 1000 for d in diags for x in (re.match(r"(\d+)s\b", y) for y in d) if x)
+    def ts(t):
+        t -= started
+        sign, t = ("-" if t < 0 else ""), abs(t)
+        return f"{sign}{t // 60000}:{t // 1000 % 60:02d}.{t // 100 % 10}"
+    for phase in dict.fromkeys(r[0] for r in rows):
+        mine = [r for r in rows if r[0] == phase]
+        ms = sorted(t1 - t0 for _, _, t0, t1, _ in mine)
+        hung = [r for r in mine if r[4] != 0 or r[3] - r[2] > 4000]
+        pick = lambda q: ms[max(0, -(-len(ms) * q // 100) - 1)]
+        detail = (f"{len(hung)} of {len(mine)} hung; open-to-exit p50 {pick(50)} ms, p95 {pick(95)} ms, max {ms[-1]} ms"
+                  + (f"; hung: " + ", ".join(f"#{k} (exit {rc}, {t1 - t0} ms)" for _, k, t0, t1, rc in hung) if hung else ""))
+        if phase == "during" and started:
+            reach = [t for t in seen if t >= mine[0][2] - 3000]
+            if not reach or reach[0] > mine[0][2] + 3000 or reach[-1] < mine[-1][3] - 3000:
+                detail += "; the helper's diag doesn't cover the probe, so its rebuilds can't be lined up"
+            elif not [n for n in notes if mine[0][2] - 1000 <= n[0] <= mine[-1][3]]:
+                detail += "; the helper's diag covers the probe and has no rebuild in it"
+            else:
+                each = []
+                for _, k, t0, t1, rc in mine:
+                    inside = [n[1].split()[0] for n in notes if t0 - 1000 <= n[0] <= t1]   # diag seconds are floored
+                    each.append(f"#{k} {ts(t0)} {(t1 - t0) / 1000:.1f}s{' HUNG' if (rc != 0 or t1 - t0 > 4000) else ''} "
+                                + (f"{len(inside)} rebuilt ({inside[0]}" + (f"-{inside[-1]}" if len(inside) > 1 else "") + ")" if inside else "no rebuild"))
+                lined = each
+        out("INFO", f"Meeting: player hang probe, {phase} (per phase)", detail)
+        if phase == "during" and started and "rebuilds can't be lined up" not in detail and "no rebuild in it" not in detail:
+            for i in range(0, len(lined), 7):   # each open: start in the recording, time, rebuilds within it
+                out("INFO", f"Meeting: player hang probe, during, opens {i + 1}-{min(i + 7, len(lined))} against rebuilds", "; ".join(lined[i:i + 7]))
+
 def turn_report(a, m, script, all_words):
     """Per turn: when the test played it, whether the virtual device carried it (the test's
     own recording of BlackHole, when it has one), how much of it is in the app's recording,
@@ -403,6 +470,8 @@ def main():
     ap.add_argument("--ref", default="", help="the test's recordings of the virtual devices: name, wav, start and stop epoch ms (tab-separated)")
     ap.add_argument("--tracks", default="", help="tracks playback: who, wav, start epoch ms (tab-separated)")
     ap.add_argument("--devices", default="", help="devwatch lines: epoch ms, device, was, now (tab-separated)")
+    ap.add_argument("--probe", default="", help="per-turn-probe opens: phase, try, start ms, end ms, exit code (epoch ms, tab-separated)")
+    ap.add_argument("--probe-json", default="", help="the meeting JSON as it was right after the probe")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
@@ -458,6 +527,7 @@ def main():
     silent = turn_report(a, m, script, all_words) if a.turns and os.path.exists(a.turns) else set()
     playback_report(a, m)
     device_report(a, m)
+    probe_report(a, m)
     heard = [(i, t) for i, t in enumerate(script["turns"], 1) if i not in silent] or list(enumerate(script["turns"], 1))
     worst = None
     for i, t in heard:

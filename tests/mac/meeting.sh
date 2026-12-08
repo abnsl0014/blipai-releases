@@ -343,6 +343,7 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   if [ "${MEETING_PLAYBACK:-}" = per-turn-probe ]; then
     sleep 2   # the tap has read zeros for a while, so a rebuilding build is rebuilding now
     hang_probe during "meeting on, before turn 1 (the tap reads zeros while the recorders play)" 20
+    cp "$meeting" "$OUT/meeting-after-probe.json" 2> /dev/null   # the helper keeps only its last 40 diag lines
   fi
   if [ "${MEETING_PLAYBACK:-per-turn}" = tracks ] || [ "${MEETING_PLAYBACK:-}" = tracks-noise ]; then
     # tracks-noise: the same, plus a constant noise floor (peak 12 of 32767, about -69 dBFS) so
@@ -495,7 +496,8 @@ PY
   cp "$meeting" "$OUT/meeting-$(basename "$meeting")" 2> /dev/null   # transcript of a scripted voice: nothing private
   python3 "$here/../meeting-check.py" "$meeting" "$script_json" --platform mac --wall-ms "$wall_ms" \
     --audio "${meeting%.json}.mp3" --turns "$OUT/meeting-turns.tsv" --ref "$OUT/meeting-ref.tsv" \
-    --tracks "$OUT/meeting-tracks.tsv" --devices "$OUT/meeting-devices.tsv" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
+    --tracks "$OUT/meeting-tracks.tsv" --devices "$OUT/meeting-devices.tsv" \
+    --probe "$OUT/meeting-probe.tsv" --probe-json "$OUT/meeting-after-probe.json" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"
