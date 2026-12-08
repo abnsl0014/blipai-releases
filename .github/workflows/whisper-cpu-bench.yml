@@ -5,10 +5,10 @@
 # shipped: the engine packages Blip ships (@fugood/whisper.node 1.0.22), in its CPU build and its
 #   Vulkan build (which falls back to its own CPU code without a GPU). Their win32-x64 builds use
 #   SSE2 only (no AVX2/FMA/F16C kernels), unlike the darwin-x64 build of the same version.
-# build: whisper.node built from source (its default branch: 1.0.22 has no tag) with AVX, AVX2,
-#   FMA, F16C and BMI2 turned on, and again with them off as the control, to see what a CPU build
-#   that uses them would give Blip on the same runner and audio. Run 47986357932: about 9x faster
-#   for turbo q5 and 12x for base than the shipped build.
+# build: whisper.node built from source with AVX, AVX2, FMA, F16C and BMI2 turned on, and again
+#   with them off as the control, to see what a CPU build that uses them would give Blip on the
+#   same runner and audio. Runs 47986357932 and 47987626122 (1.2.0-rc.3 with AVX2): about 9x
+#   faster for turbo q5 and 12x for base than the shipped build.
 #
 # Run by hand (Run workflow, once this file is on the default branch) to time both. A push that
 # changes the benchmark also runs it, since a branch's workflow can't be started by hand: a push
@@ -49,8 +49,9 @@ jobs:
       - name: Time one pass per setting (10 min limit each)
         run: ./tests/windows/bench/run-bench.ps1 -Variants default, vulkan -Title 'Shipped builds (@fugood/whisper.node 1.0.22)'
 
-  # The newest whisper.node built from source twice: with AVX2 and without (the control, so the
-  # difference is the instruction set, not the newer whisper.cpp). 1.0.22 has no tag to build.
+  # whisper.node built from source twice, with AVX2 and without (the control), so the difference
+  # is only the instruction set: 1.0.22 (the version the app ships) if it's tagged, else the
+  # default branch. Run 47987626122 built the default branch (1.2.0-rc.3).
   build:
     name: built ${{ matrix.variant }}
     runs-on: ${{ inputs.runner || 'windows-2025' }}
@@ -80,9 +81,15 @@ jobs:
         run: |
           $repo = 'https://github.com/mybigday/whisper.node.git'
           $tags = git ls-remote --tags $repo | ForEach-Object { ($_ -split "`t")[1] -replace '^refs/tags/', '' -replace '\^\{\}$', '' } | Sort-Object -Unique
-          Write-Host "tags: $(($tags | Select-Object -Last 15) -join ', ')"
+          Write-Host "tags: $($tags -join ', ')"
+          # The version the app ships if it's tagged (tags have no "v"), else the default branch.
+          $ref = @('1.0.22', 'v1.0.22') | Where-Object { $tags -contains $_ } | Select-Object -First 1
           $src = Join-Path $env:RUNNER_TEMP 'whisper.node'
-          git clone --depth 1 --recurse-submodules --shallow-submodules $repo $src
+          if ($ref) { git clone --depth 1 --branch $ref --recurse-submodules --shallow-submodules $repo $src }
+          else {
+            Write-Host "::warning::no 1.0.22 tag; building the default branch"
+            git clone --depth 1 --recurse-submodules --shallow-submodules $repo $src
+          }
           if ($LASTEXITCODE) { throw "clone failed ($LASTEXITCODE)" }
           Set-Location $src
           git log -1 --format='whisper.node %h %s'
@@ -101,6 +108,6 @@ jobs:
       - name: Time one pass per setting (10 min limit each)
         run: >-
           ./tests/windows/bench/run-bench.ps1 -Variants ${{ matrix.variant }}
-          -Title 'whisper.node (default branch) built ${{ matrix.variant }}'
+          -Title 'whisper.node built from source, ${{ matrix.variant }}'
           -Models ('${{ matrix.models }}' -split ',\s*') -Wavs ('${{ matrix.wavs }}' -split ',\s*')
           -Threads ('${{ matrix.threads }}' -split ',\s*')
