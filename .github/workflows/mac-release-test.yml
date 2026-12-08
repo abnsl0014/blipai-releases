@@ -29,9 +29,9 @@ on:
         options: [all, macos-15, macos-26, macos-15-intel]
         default: all
       meeting_playback:
-        description: "How the meeting test plays its voices: per-turn (a new player for each turn, the default) tracks (one player per side for the whole conversation, started before turn 1), or tracks-noise (tracks with a -69 dBFS noise floor, so the players never output exact silence)."
+        description: "How the meeting test plays its voices: per-turn (a new player for each turn, the default) tracks (one player per side for the whole conversation, started before turn 1), tracks-noise (tracks with a -69 dBFS noise floor, so the players never output exact silence), or per-turn-64ch (per-turn, with the other side playing to BlackHole 64ch, an output that isn't the default, as a call app set to headphones would)."
         type: choice
-        options: [per-turn, tracks, tracks-noise]
+        options: [per-turn, tracks, tracks-noise, per-turn-64ch]
         default: per-turn
   push:
     paths:
@@ -69,6 +69,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up the runner (virtual mic, keyboard tool, Fn key, TextEdit)
+        env:
+          MEETING_PLAYBACK: ${{ inputs.meeting_playback || 'per-turn' }}
         run: bash tests/mac/setup-runner.sh
 
       - name: Pick the release and download its Mac files

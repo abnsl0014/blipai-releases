@@ -147,7 +147,12 @@ with the build workflows' `beta_features: meeting_notes`).
    a second of speech at a time ("playback as BlackHole carried it"). A lag that grows means
    the player was held up; one that shrinks means the recorder lost samples; exact silence
    where the track has speech is a dropout. That's how the app's tap rebuilds would show up
-   if they disturbed other apps' audio.
+   if they disturbed other apps' audio. `per-turn-64ch` is `per-turn` with the other side
+   playing to BlackHole 64ch (installed only for this mode), an output that isn't the
+   default, while the default output stays BlackHole 16ch: a call app set to headphones
+   while the Mac's default stays on the speakers. The test's "system" recording follows the
+   other side to BlackHole 64ch. It tells whether the app's tap hears an app on any output,
+   not only the default one.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

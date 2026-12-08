@@ -172,7 +172,17 @@ for t in json.load(open(sys.argv[1]))["turns"]:
     print("\t".join([t["who"], t["text"], str(t.get("overlap_with_next", 0)), str(t.get("pause_after", 0))]))
 ' "$script_json")
   local out_dev; out_dev=$(SwitchAudioSource -c -t output)
-  record INFO "$P voices" "Them: ${them_voice:-default} on $out_dev (the default output, recorded as call audio); You: ${you_voice:-default} into BlackHole 2ch (the mic)"
+  # per-turn-64ch: the other side plays to BlackHole 64ch while the default output stays
+  # where it is, as a call app routed to headphones would. The app's tap has to hear it there.
+  local them_dev="$out_dev" them_where="the default output"
+  if [ "${MEETING_PLAYBACK:-}" = per-turn-64ch ]; then
+    if SwitchAudioSource -a -t output | grep -qx "BlackHole 64ch"; then
+      them_dev="BlackHole 64ch"; them_where="not the default output, which stays $out_dev"
+    else
+      record FAIL "$P BlackHole 64ch for the other side" "not among the outputs: $(SwitchAudioSource -a -t output | tr '\n' ',' )"
+    fi
+  fi
+  record INFO "$P voices" "Them: ${them_voice:-default} on $them_dev ($them_where, recorded as call audio); You: ${you_voice:-default} into BlackHole 2ch (the mic)"
 
   # 2. Start with the shortcut. From 0.5.12 the app times one transcription pass after it's
   # turned on (its speed check, logged as "speed check: …") and a Mac that fails it shows
@@ -267,7 +277,7 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   local refs=() ref_name ref_dev
   : > "$OUT/meeting-ref.tsv"; : > "$OUT/meeting-tracks.tsv"
   for ref_name in system mic; do
-    ref_dev="$out_dev"; [ "$ref_name" = mic ] && ref_dev="BlackHole 2ch"
+    ref_dev="$them_dev"; [ "$ref_name" = mic ] && ref_dev="BlackHole 2ch"
     printf '%s\t%s\t%s\n' "$ref_name" "$OUT/meeting-ref-$ref_name.wav" "$(now_ms)" >> "$OUT/meeting-ref.tsv"
     # perl directly, not with_timeout: that is a shell function, so in the background $! would be
     # a subshell, and killing it left sox recording until the 300 s alarm. perl execs sox, so
@@ -340,9 +350,9 @@ PY
     done < "$OUT/meeting-plan.tsv"
     record INFO "$P playback" "tracks: one player per side for the whole conversation, started together (them exit $rc_them, you exit $rc_you; $(( (t_end - t_tracks) / 1000 )) s for a $(( track_len / 10 )) s track)"
   else
-    record INFO "$P playback" "per-turn: a new player for each turn"
+    record INFO "$P playback" "per-turn: a new player for each turn$([ "$them_dev" != "$out_dev" ] && echo "; the other side's to $them_dev")"
     for i in "${!files[@]}"; do
-      local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$out_dev"
+      local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$them_dev"
       local len; len=$(speech_tenths "${files[$i]}")
       local ov; ov=$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")
       if [ "$ov" -gt 0 ]; then
