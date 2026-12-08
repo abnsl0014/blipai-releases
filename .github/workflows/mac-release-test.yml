@@ -29,9 +29,9 @@ on:
         options: [all, macos-15, macos-26, macos-15-intel]
         default: all
       meeting_playback:
-        description: "How the meeting test plays its voices: per-turn (a new player for each turn, the default) or tracks (one player per side for the whole conversation, started before turn 1)."
+        description: "How the meeting test plays its voices: per-turn (a new player for each turn, the default) tracks (one player per side for the whole conversation, started before turn 1), or tracks-noise (tracks with a -69 dBFS noise floor, so the players never output exact silence)."
         type: choice
-        options: [per-turn, tracks]
+        options: [per-turn, tracks, tracks-noise]
         default: per-turn
   push:
     paths:

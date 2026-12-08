@@ -138,7 +138,11 @@ with the build workflows' `beta_features: meeting_notes`).
    into one WAV and all the "you" turns into another, with the same timing, and starts one
    player per device right after the meeting starts, so no process starts playing sound
    mid-meeting. Comparing the two on one runner says whether the app's call-audio capture
-   misses sound from apps that start playing after the meeting began.
+   misses sound from apps that start playing after the meeting began. `tracks-noise` is
+   `tracks` with a noise floor about -69 dBFS under everything, so the players never output
+   exact digital silence between turns. On macOS 26 `tracks` lost the same turns in every run
+   while `per-turn` didn't; this tells whether the system-audio tap drops a process that has
+   been playing exact zeros.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

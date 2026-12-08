@@ -276,7 +276,9 @@ for t in json.load(open(sys.argv[1]))["turns"]:
     refs+=($!)
   done
   sleep 1
-  if [ "${MEETING_PLAYBACK:-per-turn}" = tracks ]; then
+  if [ "${MEETING_PLAYBACK:-per-turn}" = tracks ] || [ "${MEETING_PLAYBACK:-}" = tracks-noise ]; then
+    # tracks-noise: the same, plus a constant noise floor (peak 12 of 32767, about -69 dBFS) so
+    # neither player ever outputs exact digital zeros between turns, as a call app may not.
     # One player per side for the whole conversation, started together before turn 1: the
     # turns are laid into two WAVs (them, you) with the same timing as the per-turn loop.
     # Run against per-turn to see whether the app's system-audio tap misses audio from
@@ -286,7 +288,8 @@ for t in json.load(open(sys.argv[1]))["turns"]:
       printf '%s\t%s\t%s\t%s\t%s\n' "${whos[$i]}" "${files[$i]}" "$(speech_tenths "${files[$i]}")" \
         "$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")" "${pauses[$i]}" >> "$plan_in"
     done
-    python3 - "$plan_in" "$RUNNER_TEMP" > "$OUT/meeting-plan.tsv" <<'PY'
+    local noise=0; [ "$MEETING_PLAYBACK" = tracks-noise ] && noise=12
+    python3 - "$plan_in" "$RUNNER_TEMP" "$noise" > "$OUT/meeting-plan.tsv" <<'PY'
 import array, os, subprocess, sys, tempfile, wave
 R = 48000
 def load(path):
@@ -310,8 +313,13 @@ for i, who, path, start, ln in plan:
         tr.extend(array.array("h", bytes(2 * (off + len(a) - len(tr)))))
     tr[off:off + len(a)] = a
 end = max(len(x) for x in tracks.values()) + R
+noise = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 for who, tr in tracks.items():
     tr.extend(array.array("h", bytes(2 * (end - len(tr)))))
+    if noise:   # a noise floor under everything, clamped, so no sample run is exact silence
+        rnd = os.urandom(len(tr))
+        for k in range(len(tr)):
+            tr[k] = max(-32768, min(32767, tr[k] + rnd[k] % (2 * noise + 1) - noise))
     with wave.open(os.path.join(sys.argv[2], f"meeting-track-{who}.wav"), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(R); w.writeframes(tr.tobytes())
 for i, who, path, start, ln in plan:
