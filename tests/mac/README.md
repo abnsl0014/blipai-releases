@@ -131,6 +131,12 @@ with the build workflows' `beta_features: meeting_notes`).
    glance. A device recording shorter than the time it ran lost samples (its later turns sit
    early), so the check says so and doesn't use it. The meeting JSON's stats, audio, capture and warnings are printed in the job log,
    since the artifact can't always be downloaded.
+   The workflow's `meeting_playback` input picks how the turns are played. `per-turn` (the
+   default) starts a new player for each turn, as above. `tracks` mixes all the "them" turns
+   into one WAV and all the "you" turns into another, with the same timing, and starts one
+   player per device right after the meeting starts, so no process starts playing sound
+   mid-meeting. Comparing the two on one runner says whether the app's call-audio capture
+   misses sound from apps that start playing after the meeting began.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

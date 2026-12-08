@@ -383,6 +383,8 @@ def main():
     have = all(k in stt for k in ("passes", "avgPassMs", "drainMs"))
     out("PASS" if have and stt.get("passes", 0) > 0 else "FAIL", P + "transcriber timings recorded (stats.stt)", json.dumps(stt)[:600])
     out("INFO", P + "audio rate", json.dumps(au.get("rate"))[:200])
+    if "systemCapture" in au:   # the Mac call-audio helper's own counters
+        out("INFO", P + "system capture (the helper's counters)", json.dumps(au.get("systemCapture"))[:400])
     out("INFO", P + "parts sent to the transcriber", f"segments {json.dumps(st.get('segments'))}, skipped as no speech {st.get('noSpeech')}, mic parts gated as echo {st.get('micGated')}"
         + (f", came back empty {json.dumps(st.get('emptyParts'))}" if 'emptyParts' in st else ""))
     if "mainLag" in st:   # from 0.5.12-beta.5: the longest the app's main process went unanswered

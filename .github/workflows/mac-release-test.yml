@@ -28,6 +28,11 @@ on:
         type: choice
         options: [all, macos-15, macos-26, macos-15-intel]
         default: all
+      meeting_playback:
+        description: "How the meeting test plays its voices: per-turn (a new player for each turn, the default) or tracks (one player per side for the whole conversation, started before turn 1)."
+        type: choice
+        options: [per-turn, tracks]
+        default: per-turn
   push:
     paths:
       - "tests/mac/**"
@@ -90,6 +95,7 @@ jobs:
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
+          MEETING_PLAYBACK: ${{ inputs.meeting_playback || 'per-turn' }}
         run: bash tests/mac/run-app.sh
 
       - name: Report

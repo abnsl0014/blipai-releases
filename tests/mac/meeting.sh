@@ -265,23 +265,80 @@ for t in json.load(open(sys.argv[1]))["turns"]:
     refs+=($!)
   done
   sleep 1
-  for i in "${!files[@]}"; do
-    local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$out_dev"
-    local len; len=$(speech_tenths "${files[$i]}")
-    local ov; ov=$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")
-    if [ "$ov" -gt 0 ]; then
-      # Overlap: the next turn starts before this one ends.
-      play_turn $((i + 1)) "${files[$i]}" "$dev" "$len" &
-      pids+=($!)
-      sleep "$(python3 -c "print(max(0.5, ($len - $ov) / 10))")"
-    else
-      play_turn $((i + 1)) "${files[$i]}" "$dev" "$len"
-      sleep 0.6
-    fi
-    local pa; pa=$(python3 -c "print(float('${pauses[$i]}'))")
-    [ "$pa" != "0.0" ] && sleep "$pa"
-  done
-  wait "${pids[@]}" 2> /dev/null
+  if [ "${MEETING_PLAYBACK:-per-turn}" = tracks ]; then
+    # One player per side for the whole conversation, started together before turn 1: the
+    # turns are laid into two WAVs (them, you) with the same timing as the per-turn loop.
+    # Run against per-turn to see whether the app's system-audio tap misses audio from
+    # processes that start after it (each per-turn player is a new process).
+    local plan_in="$OUT/meeting-plan-in.tsv"; : > "$plan_in"
+    for i in "${!files[@]}"; do
+      printf '%s\t%s\t%s\t%s\t%s\n' "${whos[$i]}" "${files[$i]}" "$(speech_tenths "${files[$i]}")" \
+        "$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")" "${pauses[$i]}" >> "$plan_in"
+    done
+    python3 - "$plan_in" "$RUNNER_TEMP" > "$OUT/meeting-plan.tsv" <<'PY'
+import array, os, subprocess, sys, tempfile, wave
+R = 48000
+def load(path):
+    fd, tmp = tempfile.mkstemp(suffix=".wav"); os.close(fd)
+    subprocess.run(["afconvert", "-f", "WAVE", "-d", f"LEI16@{R}", "-c", "1", path, tmp], check=True)
+    with wave.open(tmp) as w:
+        a = array.array("h", w.readframes(w.getnframes()))
+    os.remove(tmp)
+    return a
+t, plan = 1.0, []
+for i, line in enumerate(open(sys.argv[1]), 1):
+    who, path, ln, ov, pa = line.rstrip("\n").split("\t")
+    ln, ov, pa = int(ln) / 10, int(ov) / 10, float(pa)
+    plan.append((i, who, path, t, ln))
+    t += max(0.5, ln - ov) if ov > 0 else ln + 0.9   # as the loop: sox's own ~0.3 s, then 0.6 s
+    t += pa
+tracks = {"them": array.array("h"), "you": array.array("h")}
+for i, who, path, start, ln in plan:
+    a, off, tr = load(path), int(start * R), tracks[who]
+    if len(tr) < off + len(a):
+        tr.extend(array.array("h", bytes(2 * (off + len(a) - len(tr)))))
+    tr[off:off + len(a)] = a
+end = max(len(x) for x in tracks.values()) + R
+for who, tr in tracks.items():
+    tr.extend(array.array("h", bytes(2 * (end - len(tr)))))
+    with wave.open(os.path.join(sys.argv[2], f"meeting-track-{who}.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(R); w.writeframes(tr.tobytes())
+for i, who, path, start, ln in plan:
+    print(f"{i}\t{who}\t{int(start * 1000)}\t{int(ln * 1000)}")
+PY
+    local track_len t_tracks t_end p_them p_you rc_them rc_you n who st ln rc
+    track_len=$(speech_tenths "$RUNNER_TEMP/meeting-track-them.wav")
+    t_tracks=$(now_ms)
+    with_timeout $(( track_len / 10 + 10 )) sox -q "$RUNNER_TEMP/meeting-track-them.wav" -t coreaudio "$out_dev" & p_them=$!
+    with_timeout $(( track_len / 10 + 10 )) sox -q "$RUNNER_TEMP/meeting-track-you.wav" -t coreaudio "BlackHole 2ch" & p_you=$!
+    wait "$p_them"; rc_them=$?
+    wait "$p_you"; rc_you=$?
+    t_end=$(now_ms)
+    while IFS=$'\t' read -r n who st ln; do
+      rc=$rc_them; [ "$who" = you ] && rc=$rc_you
+      printf '%s\t%s\t%s\t%s\t1\t%s\n' "$n" $((t_tracks + st)) $((t_tracks + st + ln)) "$ln" "$rc" >> "$OUT/meeting-turns.tsv"
+    done < "$OUT/meeting-plan.tsv"
+    record INFO "$P playback" "tracks: one player per side for the whole conversation, started together (them exit $rc_them, you exit $rc_you; $(( (t_end - t_tracks) / 1000 )) s for a $(( track_len / 10 )) s track)"
+  else
+    record INFO "$P playback" "per-turn: a new player for each turn"
+    for i in "${!files[@]}"; do
+      local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$out_dev"
+      local len; len=$(speech_tenths "${files[$i]}")
+      local ov; ov=$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")
+      if [ "$ov" -gt 0 ]; then
+        # Overlap: the next turn starts before this one ends.
+        play_turn $((i + 1)) "${files[$i]}" "$dev" "$len" &
+        pids+=($!)
+        sleep "$(python3 -c "print(max(0.5, ($len - $ov) / 10))")"
+      else
+        play_turn $((i + 1)) "${files[$i]}" "$dev" "$len"
+        sleep 0.6
+      fi
+      local pa; pa=$(python3 -c "print(float('${pauses[$i]}'))")
+      [ "$pa" != "0.0" ] && sleep "$pa"
+    done
+  fi
+  [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}" 2> /dev/null
   sleep 2
   local t_ref_stop; t_ref_stop=$(now_ms)
   kill -TERM "${refs[@]}" 2> /dev/null
