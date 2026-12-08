@@ -102,9 +102,18 @@ reason rather than failed one by one.
 
 ## Whisper CPU benchmark
 
-`.github/workflows/whisper-cpu-bench.yml` with `bench/whisper-cpu-bench.js` times one
-transcription pass of 10 s of speech with the engine packages the app ships
-(`@fugood/whisper.node` 1.0.22), on a runner's CPU: the CPU and Vulkan builds, the base and
-turbo-q5 models, at 2 threads and at all threads, killing a pass after 10 minutes. It answers
-how slow meeting transcription is on a PC with no usable GPU. Results are in the job summary.
-It runs when a push changes it, or by hand once it's on the default branch.
+`.github/workflows/whisper-cpu-bench.yml` times one transcription pass of 12.5 s of speech on a
+runner's CPU, with the base and turbo-q5 models, at 2 threads and at all threads, killing a pass
+after 10 minutes. It answers how slow meeting transcription is on a PC with no usable GPU.
+`bench/setup-bench.ps1` installs the engine packages, downloads the models, makes the speech and
+logs what the CPU supports; `bench/run-bench.ps1` runs `bench/whisper-cpu-bench.js` once per
+setting. Results are in the job log and summary.
+
+- **shipped**: the engine packages the app ships (`@fugood/whisper.node` 1.0.22), its CPU and
+  Vulkan builds. Their win32-x64 builds use SSE2 only, with no AVX2, FMA or F16C kernels, and on
+  a 4-CPU runner take about 30x the audio's length for turbo q5 and 2x for base (run 47982155591).
+- **avx2**: the same version built from source with AVX, AVX2, FMA, F16C and BMI2 turned on,
+  loaded as the variant package `@fugood/node-whisper-win32-x64-avx2`.
+
+A push that changes the benchmark runs the avx2 job (a branch's workflow can't be started by
+hand). Run by hand once it's on the default branch to time both.
