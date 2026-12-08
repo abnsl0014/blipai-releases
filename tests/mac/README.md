@@ -159,9 +159,12 @@ with the build workflows' `beta_features: meeting_notes`).
    `per-turn-probe` is `per-turn` after two rounds of 20 player opens on the other side's
    device, each with a second of silence and a 6 s limit: one before the meeting (no tap) and
    one with the meeting on before turn 1, while the app's tap reads zeros (a macOS 26 build
-   rebuilds its tap once a second then). The two "player hang probe" lines compare how often
-   a player hangs with and without the app's tap, which the turns alone can't show: a hung
-   player outputs nothing, and that by itself makes the app rebuild.
+   rebuilds its tap once a second then). The "player hang probe" lines compare how often
+   a player hangs with and without the app's tap (hangs out of 20; p50, p95 and max
+   open-to-exit time), which the turns alone can't show: a hung player outputs nothing, and
+   that by itself makes the app rebuild. For the opens during the meeting, the check lines
+   each one up against the tap's rebuilds, read from the helper's lines on the app's stdout
+   (`[AudioTapManager] …`, also printed in the job log), since the meeting keeps only 40.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

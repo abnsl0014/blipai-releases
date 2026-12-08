@@ -277,13 +277,35 @@ def device_report(a, m):
         + ("; changes (time in the recording): " + "; ".join(changes[:40]) + (f"; … {len(changes) - 40} more" if len(changes) > 40 else "")
            if changes else "; no change while the test played"))
 
+def tap_lines(a, m):
+    """The call-audio helper's lines as (second, text): the app prints every one live on its
+    stdout as "[AudioTapManager] <line>" with no cap, while the meeting keeps only its last
+    40 (stats.audio.systemCapture.diag). From the stdout, only the lines after the helper's
+    last start ("0s …") count, so an earlier meeting in the same app run can't mix in."""
+    got = []
+    if getattr(a, "tap_log", "") and os.path.exists(a.tap_log):
+        for line in open(a.tap_log, encoding="utf-8", errors="replace"):
+            r = re.search(r"\[AudioTapManager\] (\d+)s\b(.*)", line)
+            if r:
+                if r.group(1) == "0" and got and got[-1][0] > 0:
+                    got = []
+                got.append((int(r.group(1)), (r.group(1) + "s" + r.group(2)).strip()))
+    sc = ((m.get("stats") or {}).get("audio") or {}).get("systemCapture") or {}
+    diag = sc.get("diag") if isinstance(sc.get("diag"), list) else []
+    for d in diag:
+        r = re.match(r"(\d+)s\b", d) if isinstance(d, str) else None
+        if r:
+            got.append((int(r.group(1)), d.strip()))
+    return sorted(set(got))
+
 def probe_report(a, m):
     """per-turn-probe: player opens before the meeting (no tap) and with the meeting on (the
     tap reads zeros), each a second of silence with a 6 s limit. Per phase: hangs, and the
     p50, p95 and max open-to-exit time. For the opens during the meeting, the call-audio
-    helper's rebuild notes that fall inside each one (diag seconds count from when call
-    audio started, startedAt + startPadMs.system; whole seconds). The helper keeps its last
-    40 diag lines, so the test copies the meeting JSON right after the probe as well."""
+    helper's rebuilds inside each one: its "rebuilt: #k" notes (it writes one for the first
+    12 rebuilds only) and, past those, its rebuilds=N counter just before and just after the
+    open. Helper seconds count from when call audio started (startedAt + startPadMs.system)
+    and are whole seconds, so a window is widened by one second at its start."""
     if not a.probe or not os.path.exists(a.probe):
         return
     rows = []
@@ -294,55 +316,48 @@ def probe_report(a, m):
     if not rows:
         return
     started = int(m.get("startedAt") or 0)
-    def diag_of(meeting):
-        sc = ((meeting.get("stats") or {}).get("audio") or {}).get("systemCapture") or {}
-        d = sc.get("diag")
-        return [x for x in d if isinstance(x, str)] if isinstance(d, list) else []
-    def rebuilds(diag):   # (epoch ms of the diag second, note) for each rebuilt line
-        pad = (((m.get("stats") or {}).get("audio") or {}).get("startPadMs") or {}).get("system") or 0
-        got = []
-        for d in diag:
-            r = re.match(r"(\d+)s rebuilt: (#\d+)[^,]*?(?:, took (\d+) ms)?$", d) or re.match(r"(\d+)s rebuilt: (#\d+)", d)
-            if r:
-                got.append((started + pad + int(r.group(1)) * 1000, r.group(2) + (f" {r.group(3)} ms" if r.lastindex and r.lastindex >= 3 and r.group(3) else "")))
-        return got
-    diags = [diag_of(m)]
-    if a.probe_json and os.path.exists(a.probe_json):
-        try:
-            diags.insert(0, diag_of(json.load(open(a.probe_json, encoding="utf-8"))))
-        except (OSError, ValueError):
-            pass
-    notes = sorted(set(r for d in diags for r in rebuilds(d)))
     pad = (((m.get("stats") or {}).get("audio") or {}).get("startPadMs") or {}).get("system") or 0
-    seen = sorted(started + pad + int(x.group(1)) * 1000 for d in diags for x in (re.match(r"(\d+)s\b", y) for y in d) if x)
+    lines = [(started + pad + sec * 1000, text) for sec, text in tap_lines(a, m)]
+    notes = [(t, r.group(1)) for t, text in lines for r in [re.match(r"\d+s rebuilt: (#\d+)", text)] if r]
+    counts = [(t, int(r.group(1))) for t, text in lines for r in [re.search(r"\brebuilds=(\d+)", text)] if r]
     def ts(t):
         t -= started
         sign, t = ("-" if t < 0 else ""), abs(t)
         return f"{sign}{t // 60000}:{t // 1000 % 60:02d}.{t // 100 % 10}"
+    def is_hung(r):
+        return r[4] != 0 or r[3] - r[2] > 4000
     for phase in dict.fromkeys(r[0] for r in rows):
         mine = [r for r in rows if r[0] == phase]
         ms = sorted(t1 - t0 for _, _, t0, t1, _ in mine)
-        hung = [r for r in mine if r[4] != 0 or r[3] - r[2] > 4000]
+        hung = [r for r in mine if is_hung(r)]
         pick = lambda q: ms[max(0, -(-len(ms) * q // 100) - 1)]
         detail = (f"{len(hung)} of {len(mine)} hung; open-to-exit p50 {pick(50)} ms, p95 {pick(95)} ms, max {ms[-1]} ms"
                   + (f"; hung: " + ", ".join(f"#{k} (exit {rc}, {t1 - t0} ms)" for _, k, t0, t1, rc in hung) if hung else ""))
+        lined = []
         if phase == "during" and started:
-            reach = [t for t in seen if t >= mine[0][2] - 3000]
-            if not reach or reach[0] > mine[0][2] + 3000 or reach[-1] < mine[-1][3] - 3000:
-                detail += "; the helper's diag doesn't cover the probe, so its rebuilds can't be lined up"
-            elif not [n for n in notes if mine[0][2] - 1000 <= n[0] <= mine[-1][3]]:
-                detail += "; the helper's diag covers the probe and has no rebuild in it"
+            first, last = mine[0][2], mine[-1][3]
+            span = [t for t, _ in lines if first - 3000 <= t <= last + 3000]
+            if not lines or not span or min(t for t, _ in lines) > first or max(t for t, _ in lines) < last - 1000:
+                detail += "; the helper's lines don't cover the probe, so its rebuilds can't be lined up"
+            elif not any(first - 1000 <= t <= last for t, _ in notes) and len({n for t, n in counts if first - 1000 <= t <= last + 1000}) <= 1:
+                detail += "; the helper's lines cover the probe and show no rebuild in it"
             else:
-                each = []
-                for _, k, t0, t1, rc in mine:
-                    inside = [n[1].split()[0] for n in notes if t0 - 1000 <= n[0] <= t1]   # diag seconds are floored
-                    each.append(f"#{k} {ts(t0)} {(t1 - t0) / 1000:.1f}s{' HUNG' if (rc != 0 or t1 - t0 > 4000) else ''} "
-                                + (f"{len(inside)} rebuilt ({inside[0]}" + (f"-{inside[-1]}" if len(inside) > 1 else "") + ")" if inside else "no rebuild"))
-                lined = each
+                for r in mine:
+                    _, k, t0, t1, rc = r
+                    inside = [n for t, n in notes if t0 - 1000 <= t <= t1]
+                    before = [n for t, n in counts if t <= t0]
+                    after = [n for t, n in counts if t >= t1 - 999]   # floored seconds
+                    said = f"#{k} {ts(t0)} {(t1 - t0) / 1000:.1f}s{' HUNG' if is_hung(r) else ''}"
+                    if inside:
+                        said += f" rebuilt {inside[0]}" + (f"-{inside[-1]}" if len(inside) > 1 else "")
+                    if before and after:
+                        said += f" rebuilds={before[-1]}→{after[0]}"
+                    elif not inside:
+                        said += " no rebuild seen"
+                    lined.append(said)
         out("INFO", f"Meeting: player hang probe, {phase} (per phase)", detail)
-        if phase == "during" and started and "rebuilds can't be lined up" not in detail and "no rebuild in it" not in detail:
-            for i in range(0, len(lined), 7):   # each open: start in the recording, time, rebuilds within it
-                out("INFO", f"Meeting: player hang probe, during, opens {i + 1}-{min(i + 7, len(lined))} against rebuilds", "; ".join(lined[i:i + 7]))
+        for i in range(0, len(lined), 6):   # each open: start in the recording, time, rebuilds over it
+            out("INFO", f"Meeting: player hang probe, during, opens {i + 1}-{min(i + 6, len(lined))} against rebuilds", "; ".join(lined[i:i + 6]))
 
 def turn_report(a, m, script, all_words):
     """Per turn: when the test played it, whether the virtual device carried it (the test's
@@ -471,7 +486,7 @@ def main():
     ap.add_argument("--tracks", default="", help="tracks playback: who, wav, start epoch ms (tab-separated)")
     ap.add_argument("--devices", default="", help="devwatch lines: epoch ms, device, was, now (tab-separated)")
     ap.add_argument("--probe", default="", help="per-turn-probe opens: phase, try, start ms, end ms, exit code (epoch ms, tab-separated)")
-    ap.add_argument("--probe-json", default="", help="the meeting JSON as it was right after the probe")
+    ap.add_argument("--tap-log", default="", help="the app's stdout, with the call-audio helper's lines as [AudioTapManager] <line>")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
