@@ -253,6 +253,30 @@ def playback_report(a, m):
         detail += f"; worst match r={min(x[2] for x in lags):.2f}"
         out("INFO", f"Meeting: playback as BlackHole carried it ({who})", detail)
 
+def device_report(a, m):
+    """What devwatch saw while the test played: each audio device's sample rate and running
+    state at the start, then every change, as time in the app's recording (like the turns)."""
+    if not a.devices or not os.path.exists(a.devices):
+        return
+    started = int(m.get("startedAt") or 0)
+    at_start, changes = [], []
+    for line in open(a.devices, encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) != 4 or not f[0].isdigit():
+            continue
+        if f[2] == "start":
+            at_start.append(f"{f[1]} {f[3]}")
+        else:
+            t = int(f[0]) - started
+            sign, t = ("-" if t < 0 else ""), abs(t)
+            changes.append(f"{sign}{t // 60000}:{t // 1000 % 60:02d}.{t // 100 % 10} {f[1]}: {f[2]} → {f[3]}")
+    if not at_start and not changes:
+        return
+    out("INFO", "Meeting: audio devices while the test played (devwatch)",
+        ("at start: " + "; ".join(at_start) if at_start else "no start state")
+        + ("; changes (time in the recording): " + "; ".join(changes[:40]) + (f"; … {len(changes) - 40} more" if len(changes) > 40 else "")
+           if changes else "; no change while the test played"))
+
 def turn_report(a, m, script, all_words):
     """Per turn: when the test played it, whether the virtual device carried it (the test's
     own recording of BlackHole, when it has one), how much of it is in the app's recording,
@@ -378,6 +402,7 @@ def main():
     ap.add_argument("--turns", default="", help="play windows: turn, start ms, end ms, speech ms (epoch ms, tab-separated)")
     ap.add_argument("--ref", default="", help="the test's recordings of the virtual devices: name, wav, start and stop epoch ms (tab-separated)")
     ap.add_argument("--tracks", default="", help="tracks playback: who, wav, start epoch ms (tab-separated)")
+    ap.add_argument("--devices", default="", help="devwatch lines: epoch ms, device, was, now (tab-separated)")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
@@ -432,6 +457,7 @@ def main():
     # app (the turn check above fails for it); the transcript is judged on the turns it heard.
     silent = turn_report(a, m, script, all_words) if a.turns and os.path.exists(a.turns) else set()
     playback_report(a, m)
+    device_report(a, m)
     heard = [(i, t) for i, t in enumerate(script["turns"], 1) if i not in silent] or list(enumerate(script["turns"], 1))
     worst = None
     for i, t in heard:

@@ -19,6 +19,10 @@ if ! swiftc -O "$(dirname "$0")/keys.swift" -o "$KEYS" > "$OUT/swiftc.txt" 2>&1;
   exit 0
 fi
 record INFO "Key tool permissions" "$("$KEYS" access)"
+# The meeting test's audio device watcher (sample rate and running state of every device).
+# Optional: without it the meeting test just doesn't print device changes.
+swiftc -O "$(dirname "$0")/devwatch.swift" -o "$RUNNER_TEMP/devwatch" > "$OUT/swiftc-devwatch.txt" 2>&1 \
+  || record INFO "Build the audio device watcher" "failed, so no device changes in the meeting check: $(tail -n 2 "$OUT/swiftc-devwatch.txt" | tr '\n' ' ' | cut -c1-200)"
 
 # --- virtual microphone -------------------------------------------------------
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1

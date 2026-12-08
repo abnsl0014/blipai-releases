@@ -274,8 +274,14 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   # starts with SIGINT ignored). The stop time goes in too: a recording shorter than the
   # time it ran lost samples, and the check won't use it. A recorder that hangs or fails just
   # leaves no reference.
-  local refs=() ref_name ref_dev
-  : > "$OUT/meeting-ref.tsv"; : > "$OUT/meeting-tracks.tsv"
+  local refs=() ref_name ref_dev devwatch=""
+  : > "$OUT/meeting-ref.tsv"; : > "$OUT/meeting-tracks.tsv"; : > "$OUT/meeting-devices.tsv"
+  # Every audio device's sample rate and running state, polled every 100 ms (devwatch.swift),
+  # so a lost turn can be lined up with a device renegotiating its rate.
+  if [ -x "$RUNNER_TEMP/devwatch" ]; then
+    perl -e 'alarm shift; exec @ARGV' 320 "$RUNNER_TEMP/devwatch" 300 > "$OUT/meeting-devices.tsv" 2> /dev/null &
+    devwatch=$!
+  fi
   for ref_name in system mic; do
     ref_dev="$them_dev"; [ "$ref_name" = mic ] && ref_dev="BlackHole 2ch"
     printf '%s\t%s\t%s\n' "$ref_name" "$OUT/meeting-ref-$ref_name.wav" "$(now_ms)" >> "$OUT/meeting-ref.tsv"
@@ -371,10 +377,10 @@ PY
   [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}" 2> /dev/null
   sleep 2
   local t_ref_stop; t_ref_stop=$(now_ms)
-  kill -TERM "${refs[@]}" 2> /dev/null
+  kill -TERM "${refs[@]}" $devwatch 2> /dev/null
   sleep 1
-  kill -KILL "${refs[@]}" 2> /dev/null
-  wait "${refs[@]}" 2> /dev/null
+  kill -KILL "${refs[@]}" $devwatch 2> /dev/null
+  wait "${refs[@]}" $devwatch 2> /dev/null
   awk -v t="$t_ref_stop" 'BEGIN { OFS = "\t" } { print $1, $2, $3, t }' "$OUT/meeting-ref.tsv" > "$OUT/meeting-ref.tsv.tmp" \
     && mv "$OUT/meeting-ref.tsv.tmp" "$OUT/meeting-ref.tsv"
 
@@ -436,7 +442,7 @@ PY
   cp "$meeting" "$OUT/meeting-$(basename "$meeting")" 2> /dev/null   # transcript of a scripted voice: nothing private
   python3 "$here/../meeting-check.py" "$meeting" "$script_json" --platform mac --wall-ms "$wall_ms" \
     --audio "${meeting%.json}.mp3" --turns "$OUT/meeting-turns.tsv" --ref "$OUT/meeting-ref.tsv" \
-    --tracks "$OUT/meeting-tracks.tsv" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
+    --tracks "$OUT/meeting-tracks.tsv" --devices "$OUT/meeting-devices.tsv" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"
