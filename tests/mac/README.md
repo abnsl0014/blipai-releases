@@ -129,7 +129,9 @@ with the build workflows' `beta_features: meeting_notes`).
    app's recording has less" (the app's capture) or "captured but not transcribed". It also
    prints the app's recording and each device as one character a second, so a gap shows at a
    glance. A device recording shorter than the time it ran lost samples (its later turns sit
-   early), so the check says so and doesn't use it. The meeting JSON's stats, audio, capture and warnings are printed in the job log,
+   early), so the check says so and doesn't use it. Nor does it use one for a turn it doesn't
+   reach, or for a turn where it has no sound but the app recorded and transcribed it: that
+   recording is the one that lost samples, and the check warns that its shares are suspect. The meeting JSON's stats, audio, capture and warnings are printed in the job log,
    since the artifact can't always be downloaded.
    The workflow's `meeting_playback` input picks how the turns are played. `per-turn` (the
    default) starts a new player for each turn, as above. `tracks` mixes all the "them" turns

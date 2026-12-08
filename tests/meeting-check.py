@@ -103,6 +103,10 @@ class Track:
     def loud(self, db):
         return db > -50 and db > self.floor + 20
 
+    def covers(self, t0, t1):
+        """Whether the recording runs over the whole window."""
+        return self.start <= t0 and t1 <= self.start + len(self.db) * 100
+
     def peak(self, t0, t1):
         fr = self.frames(t0, t1)
         return max(fr) if fr else -120.0
@@ -189,7 +193,7 @@ def turn_report(a, m, script, all_words):
         e0, e1 = ts[k][0], ts[k][1]
         return (e0, e1 - 300) if k < len(ts) - 1 else (e0, e0 + max(e1 - e0, speech_ms) + 500)
 
-    cells, missing, stalls, replays, silent = [], [], [], [], set()
+    cells, missing, stalls, replays, silent, distrusted, why = [], [], [], [], set(), [], {}
     turns = script["turns"]
     for n in sorted(tries):
         if n < 1 or n > len(turns):
@@ -199,6 +203,8 @@ def turn_report(a, m, script, all_words):
         at, took = t0 - started, t1 - t0
         w = window(len(ts) - 1, ts, speech_ms)
         dev = refs.get("system" if turns[n - 1]["who"] == "them" else "mic")
+        if dev and not dev.covers(*window(0, ts, speech_ms)[:1] + w[1:]):
+            dev = None   # the device recording doesn't reach this turn: no reference for it
         r = recall(turns[n - 1]["text"], all_words)
         cell = f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s"
         if rec:
@@ -218,10 +224,17 @@ def turn_report(a, m, script, all_words):
         heard = rec is None or any(rec.heard(*window(k, ts, speech_ms)) for k in range(len(ts)))
         carried = dev.share(*w) if dev else None
         dev_heard = dev is None or any(dev.heard(*window(k, ts, speech_ms)) for k in range(len(ts)))
+        if dev and not dev_heard and rec and rec.share(*w) >= 50 and r >= 85:
+            # The device recording has nothing where the app recorded the turn and it was
+            # transcribed: that recording is what lost samples (its later turns sit early, as
+            # on beta.6's macos-15 run), so it doesn't decide this turn.
+            distrusted.append(f"turn {n} (the app's recording has {rec.share(*w)}% sound there, {r}% transcribed)")
+            dev = None
         # With a reference the device decides (the app's recording can hold a neighbouring
         # turn's overlap there); without one, the player must have hung and the recording be silent.
         if (not dev_heard) if dev else (not heard and hung):
             silent.add(n)
+            why[n] = "BlackHole carried nothing" if dev else "the player hung on every try and the recording is silent"
         if r < 85:
             got = rec.share(*w) if rec else 0
             if not rec:
@@ -245,6 +258,10 @@ def turn_report(a, m, script, all_words):
         out("INFO", "Meeting: turns the test played again", "; ".join(replays) + " (the player hung opening the virtual device)")
     if stalls:
         out("WARN", "Meeting: the test played each turn on time", "; ".join(stalls) + " (the virtual device stalled; later turns start late)")
+    if distrusted:
+        out("WARN", "Meeting: the test's recordings of BlackHole agree with the app's",
+            "the test's device recording has no sound at " + "; ".join(distrusted)
+            + ": that recording lost samples, so it isn't used for those turns, and its shares are suspect")
     for line in missing:
         out("INFO", "Meeting: where a turn went", line)
     if rec:
@@ -254,8 +271,7 @@ def turn_report(a, m, script, all_words):
             out("INFO", f"Meeting: BlackHole ({name}) as the test recorded it, same scale", t.strip(started, end))
         if silent:
             out("FAIL", "Meeting: the test's voice reached the app",
-                f"turn(s) {', '.join(map(str, sorted(silent)))}: "
-                + ("BlackHole carried nothing there" if refs else "the player hung on every try and the recording is silent there")
+                "; ".join(f"turn {n}: {why[n]} there" for n in sorted(silent))
                 + ", so the runner's virtual audio device didn't play them. A test problem, not the app's; re-run. "
                 "The transcript check leaves those turns out")
         else:
