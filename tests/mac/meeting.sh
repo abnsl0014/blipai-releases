@@ -245,8 +245,11 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   : > "$OUT/meeting-turns.tsv"
   # The test's own recording of each virtual device while it plays (BlackHole's input is a
   # loopback of its output), so the check can tell a turn the device never carried from one
-  # the app's capture lost. Started before the first turn, stopped (SIGINT, so sox writes
-  # the header) after the last; a recorder that hangs or fails just leaves no reference.
+  # the app's capture lost. Started before the first turn, stopped after the last with
+  # SIGTERM (sox writes the header; SIGINT doesn't reach it, since a script's background job
+  # starts with SIGINT ignored). The stop time goes in too: a recording shorter than the
+  # time it ran lost samples, and the check won't use it. A recorder that hangs or fails just
+  # leaves no reference.
   local refs=() ref_name ref_dev
   : > "$OUT/meeting-ref.tsv"
   for ref_name in system mic; do
@@ -274,8 +277,13 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   done
   wait "${pids[@]}" 2> /dev/null
   sleep 2
-  kill -INT "${refs[@]}" 2> /dev/null
+  local t_ref_stop; t_ref_stop=$(now_ms)
+  kill -TERM "${refs[@]}" 2> /dev/null
+  sleep 1
+  kill -KILL "${refs[@]}" 2> /dev/null
   wait "${refs[@]}" 2> /dev/null
+  awk -v t="$t_ref_stop" 'BEGIN { OFS = "\t" } { print $1, $2, $3, t }' "$OUT/meeting-ref.tsv" > "$OUT/meeting-ref.tsv.tmp" \
+    && mv "$OUT/meeting-ref.tsv.tmp" "$OUT/meeting-ref.tsv"
 
   # The Meetings tab shows the progress after Stop.
   open -a "$APP"; sleep 2

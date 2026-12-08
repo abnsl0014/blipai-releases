@@ -12,7 +12,7 @@ the file named by --timings as key=value lines.
 --turns names the play window of each turn (turn, start and end in epoch ms, the speech's
 own length in ms), so a turn missing from the transcript can be told apart: silent in the
 recording (the test's playback stalled or failed), or recorded but not transcribed. --ref
-names the test's own recordings of the virtual devices (name, wav, start epoch ms), so a
+names the test's own recordings of the virtual devices (name, wav, start and stop epoch ms), so a
 turn the device never carried can be told from one the app's capture lost.
 
 Word-error bound: the voices are synthetic and reach the app over a clean digital path,
@@ -131,19 +131,34 @@ class Track:
         return "".join(out)
 
 def read_refs(path):
-    """The test's reference recordings: name (system, mic), wav, start epoch ms. A
-    recording with no sound at all (the recorder failed) is left out."""
-    refs = {}
+    """The test's reference recordings: name (system, mic), wav, start and stop epoch ms.
+    Left out, and said so: one with no sound at all (the recorder failed), and one shorter
+    than the time it ran (it lost samples, so its later turns sit early: on beta.5's first
+    macos-15 run the BlackHole 16ch recording held 190 s of 300)."""
+    refs, notes = {}, []
     if not path or not os.path.exists(path):
         return refs
     for line in open(path, encoding="utf-8"):
         f = line.rstrip("\n").split("\t")
-        if len(f) == 3 and os.path.exists(f[1]):
-            samples = pcm16k(f[1])
-            if samples:
-                t = Track(samples, int(f[2]))
-                if any(t.loud(x) for x in t.db):
-                    refs[f[0]] = t
+        if len(f) not in (3, 4) or not os.path.exists(f[1]):
+            continue
+        samples = pcm16k(f[1])
+        if not samples:
+            notes.append(f"{f[0]}: unreadable")
+            continue
+        t = Track(samples, int(f[2]))
+        got = len(samples) / 16
+        ran = int(f[3]) - int(f[2]) if len(f) == 4 else None
+        held = f"{f[0]} {got / 1000:.1f} s" + (f" of {ran / 1000:.1f} s" if ran else "")
+        if not any(t.loud(x) for x in t.db):
+            notes.append(f"{held}, no sound at all: not used")
+        elif ran and got < ran - max(1000, ran * 0.02):
+            notes.append(f"{held}: it lost samples, so not used")
+        else:
+            refs[f[0]] = t
+            notes.append(held)
+    if notes:
+        out("INFO", "Meeting: the test's recordings of BlackHole", "; ".join(notes))
     return refs
 
 def turn_report(a, m, script, all_words):
@@ -257,7 +272,7 @@ def main():
     ap.add_argument("--wall-ms", type=int, default=0, help="time between the start and stop keys")
     ap.add_argument("--audio", default="")
     ap.add_argument("--turns", default="", help="play windows: turn, start ms, end ms, speech ms (epoch ms, tab-separated)")
-    ap.add_argument("--ref", default="", help="the test's recordings of the virtual devices: name, wav, start epoch ms (tab-separated)")
+    ap.add_argument("--ref", default="", help="the test's recordings of the virtual devices: name, wav, start and stop epoch ms (tab-separated)")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()

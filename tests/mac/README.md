@@ -128,7 +128,8 @@ with the build workflows' `beta_features: meeting_notes`).
    (the runner; it fails "the test's voice reached the app"), "BlackHole carried it but the
    app's recording has less" (the app's capture) or "captured but not transcribed". It also
    prints the app's recording and each device as one character a second, so a gap shows at a
-   glance. The meeting JSON's stats, audio, capture and warnings are printed in the job log,
+   glance. A device recording shorter than the time it ran lost samples (its later turns sit
+   early), so the check says so and doesn't use it. The meeting JSON's stats, audio, capture and warnings are printed in the job log,
    since the artifact can't always be downloaded.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
