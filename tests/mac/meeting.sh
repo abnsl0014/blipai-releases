@@ -64,16 +64,18 @@ if diag is not None:
 ' "$last" 2>&1
     echo "::endgroup::"
   fi
-  # The call-audio helper prints every diag line live on the app's stdout as
-  # "[AudioTapManager] <line>"; the meeting keeps only the last 40. From the helper's last
+  # The call-audio helper's diag lines as "[AudioTapManager] <line>", if the app prints them
+  # (stdout or its log file); the meeting keeps only the last 40. From the helper's last
   # start ("0s …"), up to 400 lines.
-  local tap_n; tap_n=$(grep -a -c '\[AudioTapManager\] ' "$OUT/app-stdout.log" 2>/dev/null)
-  if [ "${tap_n:-0}" -gt 0 ]; then
-    echo "::group::App stdout: call-audio helper lines ([AudioTapManager], $tap_n in all; from its last start, up to 400)"
-    grep -a -o '\[AudioTapManager\] .*' "$OUT/app-stdout.log" | sed 's/^\[AudioTapManager\] //' \
+  local tap_src tap_n
+  for tap_src in "$OUT/app-stdout.log" "$(app_log)"; do
+    tap_n=$(grep -a -c '\[AudioTapManager\] ' "$tap_src" 2>/dev/null)
+    [ "${tap_n:-0}" -gt 0 ] || continue
+    echo "::group::Call-audio helper lines in $(basename "$tap_src") ([AudioTapManager], $tap_n in all; from its last start, up to 400)"
+    grep -a -o '\[AudioTapManager\] .*' "$tap_src" | sed 's/^\[AudioTapManager\] //' \
       | awk '/^0s / { n = 0 } { buf[n++] = $0 } END { for (i = 0; i < n && i < 400; i++) print buf[i] }'
     echo "::endgroup::"
-  fi
+  done
   # The transcriber host inherits the app's stdio, so whisper.cpp and ggml write their own
   # errors (a GGML_ASSERT, a Metal command-buffer failure) to app-stderr.log: the reason
   # behind an "exited with code 6" in the app log.
@@ -506,7 +508,7 @@ PY
   python3 "$here/../meeting-check.py" "$meeting" "$script_json" --platform mac --wall-ms "$wall_ms" \
     --audio "${meeting%.json}.mp3" --turns "$OUT/meeting-turns.tsv" --ref "$OUT/meeting-ref.tsv" \
     --tracks "$OUT/meeting-tracks.tsv" --devices "$OUT/meeting-devices.tsv" \
-    --probe "$OUT/meeting-probe.tsv" --tap-log "$OUT/app-stdout.log" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
+    --probe "$OUT/meeting-probe.tsv" --tap-log "$OUT/app-stdout.log" --tap-log "$(app_log)" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"

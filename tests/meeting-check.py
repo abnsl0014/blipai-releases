@@ -278,18 +278,22 @@ def device_report(a, m):
            if changes else "; no change while the test played"))
 
 def tap_lines(a, m):
-    """The call-audio helper's lines as (second, text): the app prints every one live on its
-    stdout as "[AudioTapManager] <line>" with no cap, while the meeting keeps only its last
-    40 (stats.audio.systemCapture.diag). From the stdout, only the lines after the helper's
-    last start ("0s …") count, so an earlier meeting in the same app run can't mix in."""
+    """The call-audio helper's lines as (second, text): the app may print every one as
+    "[AudioTapManager] <line>" with no cap (on its stdout, or in its log file), while the
+    meeting keeps only its last 40 (stats.audio.systemCapture.diag). From each file, only the
+    lines after the helper's last start ("0s …") count, so an earlier meeting can't mix in."""
     got = []
-    if getattr(a, "tap_log", "") and os.path.exists(a.tap_log):
-        for line in open(a.tap_log, encoding="utf-8", errors="replace"):
+    for path in getattr(a, "tap_log", None) or []:
+        if not os.path.exists(path):
+            continue
+        mine = []
+        for line in open(path, encoding="utf-8", errors="replace"):
             r = re.search(r"\[AudioTapManager\] (\d+)s\b(.*)", line)
             if r:
-                if r.group(1) == "0" and got and got[-1][0] > 0:
-                    got = []
-                got.append((int(r.group(1)), (r.group(1) + "s" + r.group(2)).strip()))
+                if r.group(1) == "0" and mine and mine[-1][0] > 0:
+                    mine = []
+                mine.append((int(r.group(1)), (r.group(1) + "s" + r.group(2)).strip()))
+        got += mine
     sc = ((m.get("stats") or {}).get("audio") or {}).get("systemCapture") or {}
     diag = sc.get("diag") if isinstance(sc.get("diag"), list) else []
     for d in diag:
@@ -336,14 +340,18 @@ def probe_report(a, m):
         lined = []
         if phase == "during" and started:
             first, last = mine[0][2], mine[-1][3]
-            span = [t for t, _ in lines if first - 3000 <= t <= last + 3000]
-            if not lines or not span or min(t for t, _ in lines) > first or max(t for t, _ in lines) < last - 1000:
+            since = min((t for t, _ in lines), default=None)
+            if since is None or since > last or max(t for t, _ in lines) < last - 1000:
                 detail += "; the helper's lines don't cover the probe, so its rebuilds can't be lined up"
             elif not any(first - 1000 <= t <= last for t, _ in notes) and len({n for t, n in counts if first - 1000 <= t <= last + 1000}) <= 1:
                 detail += "; the helper's lines cover the probe and show no rebuild in it"
             else:
+                if since > first:
+                    detail += f"; the helper's lines start at {ts(since)}, so only the opens after that are lined up"
                 for r in mine:
                     _, k, t0, t1, rc = r
+                    if t0 < since:
+                        continue
                     inside = [n for t, n in notes if t0 - 1000 <= t <= t1]
                     before = [n for t, n in counts if t <= t0]
                     after = [n for t, n in counts if t >= t1 - 999]   # floored seconds
@@ -354,10 +362,11 @@ def probe_report(a, m):
                         said += f" rebuilds={before[-1]}→{after[0]}"
                     elif not inside:
                         said += " no rebuild seen"
-                    lined.append(said)
+                    lined.append((k, said))
         out("INFO", f"Meeting: player hang probe, {phase} (per phase)", detail)
         for i in range(0, len(lined), 6):   # each open: start in the recording, time, rebuilds over it
-            out("INFO", f"Meeting: player hang probe, during, opens {i + 1}-{min(i + 6, len(lined))} against rebuilds", "; ".join(lined[i:i + 6]))
+            part = lined[i:i + 6]
+            out("INFO", f"Meeting: player hang probe, during, opens {part[0][0]}-{part[-1][0]} against rebuilds", "; ".join(x for _, x in part))
 
 def turn_report(a, m, script, all_words):
     """Per turn: when the test played it, whether the virtual device carried it (the test's
@@ -486,7 +495,7 @@ def main():
     ap.add_argument("--tracks", default="", help="tracks playback: who, wav, start epoch ms (tab-separated)")
     ap.add_argument("--devices", default="", help="devwatch lines: epoch ms, device, was, now (tab-separated)")
     ap.add_argument("--probe", default="", help="per-turn-probe opens: phase, try, start ms, end ms, exit code (epoch ms, tab-separated)")
-    ap.add_argument("--tap-log", default="", help="the app's stdout, with the call-audio helper's lines as [AudioTapManager] <line>")
+    ap.add_argument("--tap-log", action="append", default=[], help="the app's stdout or log file, with the call-audio helper's lines as [AudioTapManager] <line> (repeatable)")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
