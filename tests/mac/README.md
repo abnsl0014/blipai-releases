@@ -113,7 +113,12 @@ with the build workflows' `beta_features: meeting_notes`).
    end, exit code) goes to `meeting-turns.tsv`. The check prints, per turn, where it starts
    in the recording, how long the player took against the speech's length (a stalled
    virtual device is a warning), the recording's peak level there and the recall, and lists
-   the turns played again. For a turn under 85 % it says whether the recording has sound
+   the turns played again. A turn's recall counts only its own lines: each transcript
+   sentence goes to the turn it matches best. Where the tap also hears the You player, the
+   next You turn repeats the end of a Them turn ("…move the launch to next week"), so the
+   whole-transcript count would hide a lost ending. A turn whose own lines lack words found
+   elsewhere is a warning, "each turn's words are in its own lines"; the whole-script check
+   still counts words anywhere. For a turn under 85 % it says whether the recording has sound
    there (captured but not transcribed: the app), is silent where the player finished on
    time (the app's capture missed it), or is silent where the player hung (the test). A
    turn the player hung on every try fails "the test's voice reached the app", a test

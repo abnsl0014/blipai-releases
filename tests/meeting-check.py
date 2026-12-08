@@ -37,6 +37,26 @@ def recall(expected, have):
         return 100
     return round(100 * sum(w in have for w in want) / len(want))
 
+def own_lines(entries, turns, at):
+    """Each turn's words, from the transcript sentences that are its own. A sentence goes to
+    the turn it matches best (ties: the turn nearest it in time), so a turn is scored on its
+    own lines, not on a neighbour's line that shares its words. On runners whose tap also
+    hears the You player, the next You turn ("Okay, so we move the launch to next week.")
+    repeats the end of a Them turn and would hide its loss. at: turn → start (recording ms)."""
+    key = lambda s: [w for w in words(s) if w not in NUMBER_WORDS and not w.isdigit()]
+    tw = {n: set(key(turns[n - 1]["text"])) for n in at}
+    got = {n: set() for n in at}
+    if not tw:
+        return got
+    for e in entries:
+        ms = int(e.get("startMs") or 0)
+        for s in re.split(r"(?<=[.?!])\s+", (e.get("text") or "").strip()):
+            sw = key(s)
+            if sw:
+                best = max(tw, key=lambda n: (sum(w in tw[n] for w in sw) / len(sw), -abs(at[n] - ms)))
+                got[best].update(words(s))
+    return got
+
 def out(status, check, detail=""):
     detail = re.sub(r"[\t\r\n]+", " ", str(detail))[:400]
     print(f"{status}\t{check}\t{detail}")
@@ -389,6 +409,10 @@ def turn_report(a, m, script, all_words):
     samples = pcm16k(a.audio) if a.audio and os.path.exists(a.audio) else None
     rec = Track(samples, started) if samples else None
     refs = read_refs(a.ref)
+    turns = script["turns"]
+    entries = [e for e in m.get("entries") or [] if (e.get("text") or "").strip()]
+    own = own_lines(entries, turns, {n: tries[n][-1][0] - started for n in tries if 1 <= n <= len(turns)})
+    elsewhere = []
 
     def window(k, ts, speech_ms):
         # A replayed try ends where the next one starts, so it's measured short of that;
@@ -397,7 +421,6 @@ def turn_report(a, m, script, all_words):
         return (e0, e1 - 300) if k < len(ts) - 1 else (e0, e0 + max(e1 - e0, speech_ms) + 500)
 
     cells, missing, stalls, replays, silent, distrusted, why = [], [], [], [], set(), [], {}
-    turns = script["turns"]
     for n in sorted(tries):
         if n < 1 or n > len(turns):
             continue
@@ -408,7 +431,11 @@ def turn_report(a, m, script, all_words):
         dev = refs.get("system" if turns[n - 1]["who"] == "them" else "mic")
         if dev and not dev.covers(*window(0, ts, speech_ms)[:1] + w[1:]):
             dev = None   # the device recording doesn't reach this turn: no reference for it
-        r = recall(turns[n - 1]["text"], all_words)
+        r = recall(turns[n - 1]["text"], own[n])
+        r_any = recall(turns[n - 1]["text"], all_words)
+        if r_any > r:
+            lost = [w for w in words(turns[n - 1]["text"]) if w not in NUMBER_WORDS and w not in own[n]]
+            elsewhere.append(f"turn {n}: {r}% in its own lines, {r_any}% anywhere (not in its lines: {' '.join(dict.fromkeys(lost))})")
         cell = f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s"
         if rec:
             cell += f" {rec.peak(*w):.0f}dB"
@@ -465,6 +492,10 @@ def turn_report(a, m, script, all_words):
         out("WARN", "Meeting: the test's recordings of BlackHole agree with the app's",
             "the test's device recording has no sound at " + "; ".join(distrusted)
             + ": that recording lost samples, so it isn't used for those turns, and its shares are suspect")
+    if elsewhere:
+        out("WARN", "Meeting: each turn's words are in its own lines",
+            "; ".join(elsewhere) + ". The rest appear only in a neighbouring turn's lines, so that part of the turn "
+            "was lost; the whole-script check still counts them")
     for line in missing:
         out("INFO", "Meeting: where a turn went", line)
     if rec:
