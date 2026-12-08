@@ -29,9 +29,9 @@ on:
         options: [all, macos-15, macos-26, macos-15-intel]
         default: all
       meeting_playback:
-        description: "How the meeting test plays its voices: per-turn (a new player for each turn, the default) tracks (one player per side for the whole conversation, started before turn 1), tracks-noise (tracks with a -69 dBFS noise floor, so the players never output exact silence), or per-turn-64ch (per-turn, with the other side playing to BlackHole 64ch, an output that isn't the default, as a call app set to headphones would)."
+        description: "How the meeting test plays its voices: per-turn (a new player for each turn, the default) tracks (one player per side for the whole conversation, started before turn 1), tracks-noise (tracks with a -69 dBFS noise floor, so the players never output exact silence), per-turn-64ch (per-turn, with the other side playing to BlackHole 64ch, an output that isn't the default, as a call app set to headphones would), or per-turn-swap (per-turn, with BlackHole 64ch made the default output and the other side on BlackHole 16ch: off the default output, but on a 16-channel device)."
         type: choice
-        options: [per-turn, tracks, tracks-noise, per-turn-64ch]
+        options: [per-turn, tracks, tracks-noise, per-turn-64ch, per-turn-swap]
         default: per-turn
   push:
     paths:

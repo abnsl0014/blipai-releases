@@ -172,16 +172,27 @@ for t in json.load(open(sys.argv[1]))["turns"]:
     print("\t".join([t["who"], t["text"], str(t.get("overlap_with_next", 0)), str(t.get("pause_after", 0))]))
 ' "$script_json")
   local out_dev; out_dev=$(SwitchAudioSource -c -t output)
+  local out_before="$out_dev"
   # per-turn-64ch: the other side plays to BlackHole 64ch while the default output stays
   # where it is, as a call app routed to headphones would. The app's tap has to hear it there.
+  # per-turn-swap: the default output becomes BlackHole 64ch and the other side plays to
+  # BlackHole 16ch, so it's again off the default output but on a 16-channel device. Set
+  # next to per-turn-64ch, it tells whether a tap loses an app for being off the default
+  # output or for playing to a 64-channel device. The default goes back after the meeting.
   local them_dev="$out_dev" them_where="the default output"
-  if [ "${MEETING_PLAYBACK:-}" = per-turn-64ch ]; then
-    if SwitchAudioSource -a -t output | grep -qx "BlackHole 64ch"; then
-      them_dev="BlackHole 64ch"; them_where="not the default output, which stays $out_dev"
-    else
-      record FAIL "$P BlackHole 64ch for the other side" "not among the outputs: $(SwitchAudioSource -a -t output | tr '\n' ',' )"
-    fi
-  fi
+  case "${MEETING_PLAYBACK:-}" in
+    per-turn-64ch|per-turn-swap)
+      if ! SwitchAudioSource -a -t output | grep -qx "BlackHole 64ch"; then
+        record FAIL "$P BlackHole 64ch for the other side" "not among the outputs: $(SwitchAudioSource -a -t output | tr '\n' ',' )"
+      elif [ "$MEETING_PLAYBACK" = per-turn-64ch ]; then
+        them_dev="BlackHole 64ch"; them_where="not the default output, which stays $out_dev"
+      elif SwitchAudioSource -t output -s "BlackHole 64ch" > /dev/null; then
+        them_dev="$out_dev"; out_dev=$(SwitchAudioSource -c -t output)
+        them_where="not the default output, which the test set to $out_dev"
+      else
+        record FAIL "$P default output set to BlackHole 64ch" "SwitchAudioSource failed; it stays $out_dev"
+      fi ;;
+  esac
   record INFO "$P voices" "Them: ${them_voice:-default} on $them_dev ($them_where, recorded as call audio); You: ${you_voice:-default} into BlackHole 2ch (the mic)"
 
   # 2. Start with the shortcut. From 0.5.12 the app times one transcription pass after it's
@@ -401,6 +412,7 @@ PY
   fi
   sleep 0.7
   ui_dump meeting-stop
+  [ "$out_dev" != "$out_before" ] && SwitchAudioSource -t output -s "$out_before" > /dev/null
   local stop_hud; stop_hud=$(grep -v '^== window' "$OUT/ui-meeting-stop.txt" 2>/dev/null | grep -iE 'meeting|transcrib|notes' | head -n 2 | tr '\n' '|')
   local wall_ms=$((t_stop - t_start))
 

@@ -152,7 +152,10 @@ with the build workflows' `beta_features: meeting_notes`).
    default, while the default output stays BlackHole 16ch: a call app set to headphones
    while the Mac's default stays on the speakers. The test's "system" recording follows the
    other side to BlackHole 64ch. It tells whether the app's tap hears an app on any output,
-   not only the default one.
+   not only the default one. `per-turn-swap` makes BlackHole 64ch the default output for the
+   meeting and plays the other side to BlackHole 16ch, so it's still off the default output
+   but on a 16-channel device. If an app goes unheard in `per-turn-64ch` but is heard here,
+   the trigger is the 64-channel device, not where the default output is.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing
