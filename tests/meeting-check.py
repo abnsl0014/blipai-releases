@@ -385,7 +385,10 @@ def main():
     # From 0.5.12-beta.5 the Mac call-audio helper queues what the app hasn't read yet and,
     # past 60 s of it, drops the excess and says so at stop ('output_dropped').
     lost = [w for w in warns if w and "output_dropped" in w]
-    if lost or "mainLag" in st:
+    if cap.get("system") != "on" and not lost:
+        # A PASS here would read as if the helper ran; the capture check above already fails.
+        out("INFO", P + "the call-audio helper kept every sample", f"not checked: call audio never started (system {cap.get('system')}; warnings: {', '.join(warns) or 'none'})")
+    elif lost or "mainLag" in st:
         out("FAIL" if lost else "PASS", P + "the call-audio helper kept every sample", f"warnings: {', '.join(warns) or 'none'}")
     dropped = st.get("audioDroppedMs")
     out("PASS" if dropped == 0 else "FAIL", P + "no audio dropped from the recording", f"audioDroppedMs {dropped}")
