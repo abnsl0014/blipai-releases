@@ -1,0 +1,77 @@
+# How fast is the meeting transcriber on a PC without a GPU? Times one Whisper pass with the
+# engine package Blip ships (@fugood/whisper.node 1.0.22) on GitHub's Windows runners: the
+# meeting model (turbo q5) and the small base model, at 2 threads (what the app uses on a
+# 4-core PC) and at all threads, in the CPU build and in the Vulkan build (which falls back
+# to its own CPU code without a GPU). Nothing is uploaded except the timings.
+# Run by hand (Run workflow, once this file is on the default branch). A push that changes
+# the benchmark itself also runs it, since a branch's workflow can't be started by hand.
+name: Whisper CPU benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        options: [windows-2025, windows-2022]
+        default: windows-2025
+  push:
+    paths:
+      - .github/workflows/whisper-cpu-bench.yml
+      - tests/windows/bench/**
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ${{ inputs.runner || 'windows-2025' }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the engine packages the app ships
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:RUNNER_TEMP\bench | Out-Null
+          Set-Location $env:RUNNER_TEMP\bench
+          npm init -y | Out-Null
+          npm install --no-audit --no-fund @fugood/whisper.node@1.0.22 @fugood/node-whisper-win32-x64@1.0.22 @fugood/node-whisper-win32-x64-vulkan@1.0.22
+      - name: Download the models (the URLs in the app's models.js)
+        run: |
+          Set-Location $env:RUNNER_TEMP\bench
+          curl.exe -fsSL -o ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+          curl.exe -fsSL -o ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+          Get-ChildItem *.bin | ForEach-Object { "$($_.Name) $($_.Length)" }
+      - name: Make 10 s of speech, 16 kHz mono (Windows' own voice)
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+          $s.SetOutputToWaveFile("$env:RUNNER_TEMP\bench\speech.wav", $fmt)
+          $s.Speak('The beta found forty two bugs, and Maria will own the fixes. I think we should move the launch to next week. Right, the new launch date is Thursday, March twelfth.')
+          $s.Dispose()
+          (Get-Item "$env:RUNNER_TEMP\bench\speech.wav").Length
+      - name: Time one pass per setting (10 min limit each)
+        run: |
+          Set-Location $env:RUNNER_TEMP\bench
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tests\windows\bench\whisper-cpu-bench.js'
+          $cpus = [Environment]::ProcessorCount
+          $cpuName = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          $rows = @()
+          foreach ($variant in 'default', 'vulkan') {
+            foreach ($model in 'ggml-base.bin', 'ggml-large-v3-turbo-q5_0.bin') {
+              foreach ($threads in @(2, $cpus) | Select-Object -Unique) {
+                $p = Start-Process -FilePath node -ArgumentList "`"$script`"", $model, 'speech.wav', $threads, $variant -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+                if (-not $p.WaitForExit(600000)) { $p.Kill($true); $line = "RESULT variant=$variant model=$model threads=$threads pass=>600000ms (killed)" }
+                else { $line = (Get-Content out.txt | Where-Object { $_ -match '^(RESULT|ERR)' }) -join ' ' }
+                Write-Host $line
+                $rows += $line
+              }
+            }
+          }
+          "### Whisper CPU benchmark ($env:RUNNER_OS, $cpus CPUs: $cpuName)`n" | Add-Content $env:GITHUB_STEP_SUMMARY
+          $rows | ForEach-Object { "- $_" } | Add-Content $env:GITHUB_STEP_SUMMARY

@@ -99,3 +99,12 @@ reason rather than failed one by one.
   and USB mics, and speaker or mic changes aren't covered (the Mac test covers device
   changes).
 - The installer and app are tested as published: unsigned builds are reported as warnings.
+
+## Whisper CPU benchmark
+
+`.github/workflows/whisper-cpu-bench.yml` with `bench/whisper-cpu-bench.js` times one
+transcription pass of 10 s of speech with the engine packages the app ships
+(`@fugood/whisper.node` 1.0.22), on a runner's CPU: the CPU and Vulkan builds, the base and
+turbo-q5 models, at 2 threads and at all threads, killing a pass after 10 minutes. It answers
+how slow meeting transcription is on a PC with no usable GPU. Results are in the job summary.
+It runs when a push changes it, or by hand once it's on the default branch.
