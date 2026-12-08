@@ -120,6 +120,16 @@ with the build workflows' `beta_features: meeting_notes`).
    problem to re-run, and the transcript check leaves it out, saying so. "Parts sent to the
    transcriber" includes the parts that came back empty (`stats.emptyParts`, from
    0.5.12-beta.4).
+   While the turns play, the test also records each BlackHole device itself with sox
+   (`meeting-ref-system.wav`, `meeting-ref-mic.wav`; sox gets Microphone access in
+   `grant-permissions.sh`). That says whether the device carried a turn at all, which the
+   app's recording can't: per turn the check prints the share of the window with sound on
+   BlackHole and in the app's recording, and a missing turn is "BlackHole carried nothing"
+   (the runner; it fails "the test's voice reached the app"), "BlackHole carried it but the
+   app's recording has less" (the app's capture) or "captured but not transcribed". It also
+   prints the app's recording and each device as one character a second, so a gap shows at a
+   glance. The meeting JSON's stats, audio, capture and warnings are printed in the job log,
+   since the artifact can't always be downloaded.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

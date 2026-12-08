@@ -40,6 +40,14 @@ for db in "$user_db" "$system_db"; do
 done
 [ -x "$APP/Contents/Resources/bin/macos-audio-tap" ] && \
   grant "$user_db" kTCCServiceAudioCapture "$APP/Contents/Resources/bin/macos-audio-tap" 1 || true
+# The meeting test records BlackHole's inputs with sox as a reference of what each virtual
+# device carried; without Microphone access macOS hands it silence. Granted by path (the
+# Homebrew link and the binary it points to), best effort: no grant just means no reference.
+if sox_bin=$(command -v sox); then
+  for p in "$sox_bin" "$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$sox_bin")"; do
+    grant "$user_db" kTCCServiceMicrophone "$p" 1 || true
+  done
+fi
 # MacKeyServer is a separate signed binary the app spawns; grant it by path as well,
 # in case macOS attributes its event tap to itself rather than to the app.
 if [ -n "${KEY_SERVER:-}" ]; then

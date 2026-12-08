@@ -7,11 +7,13 @@ STATUS<TAB>check<TAB>detail (the same format as results.tsv), and writes the tim
 the file named by --timings as key=value lines.
 
   meeting-check.py MEETING_JSON SCRIPT_JSON --platform mac|windows --wall-ms N
-                   [--audio FILE] [--turns TSV] [--timings OUT] [--notes-expected yes|no]
+                   [--audio FILE] [--turns TSV] [--ref TSV] [--timings OUT] [--notes-expected yes|no]
 
 --turns names the play window of each turn (turn, start and end in epoch ms, the speech's
 own length in ms), so a turn missing from the transcript can be told apart: silent in the
-recording (the test's playback stalled or failed), or recorded but not transcribed.
+recording (the test's playback stalled or failed), or recorded but not transcribed. --ref
+names the test's own recordings of the virtual devices (name, wav, start epoch ms), so a
+turn the device never carried can be told from one the app's capture lost.
 
 Word-error bound: the voices are synthetic and reach the app over a clean digital path,
 where Whisper large-v3-turbo misses about 2-5 % of words. Each turn must keep at least 60 %
@@ -85,15 +87,76 @@ def frame_db(samples, start_ms, end_ms, frame_ms=100):
         out.append(20 * math.log10(rms / 32768) if rms > 0 else -120.0)
     return out
 
+class Track:
+    """A recording as 100 ms frames: the app's MP3, or the test's reference recording of a
+    virtual device. start is the epoch ms of its first sample."""
+    def __init__(self, samples, start):
+        self.start = start
+        self.db = frame_db(samples, 0, len(samples) // 16) if samples else []
+        ranked = sorted(self.db)
+        self.floor = ranked[len(ranked) // 10] if ranked else -120.0
+
+    def frames(self, t0, t1):
+        i, j = max(0, (t0 - self.start) // 100), max(0, (t1 - self.start) // 100)
+        return self.db[i:j]
+
+    def loud(self, db):
+        return db > -50 and db > self.floor + 20
+
+    def peak(self, t0, t1):
+        fr = self.frames(t0, t1)
+        return max(fr) if fr else -120.0
+
+    def share(self, t0, t1):
+        """The share of the window's frames that have sound, in %."""
+        fr = self.frames(t0, t1)
+        return round(100 * sum(self.loud(x) for x in fr) / len(fr)) if fr else 0
+
+    def heard(self, t0, t1):
+        return self.loud(self.peak(t0, t1))
+
+    def strip(self, t0, t1):
+        """One character a second from t0 to t1: '.' not recorded, '-' silent, else the
+        level, 0 (-60 dBFS) to 9 (-15 dBFS and up). Groups of 10 s."""
+        out = []
+        for sec, t in enumerate(range(t0, t1, 1000)):
+            if sec and sec % 10 == 0:
+                out.append(" ")
+            fr = self.frames(t, t + 1000) if t >= self.start else []
+            if not fr:
+                out.append(".")
+            else:
+                pk = max(fr)
+                out.append(str(max(0, min(9, int((pk + 60) / 5)))) if self.loud(pk) else "-")
+        return "".join(out)
+
+def read_refs(path):
+    """The test's reference recordings: name (system, mic), wav, start epoch ms. A
+    recording with no sound at all (the recorder failed) is left out."""
+    refs = {}
+    if not path or not os.path.exists(path):
+        return refs
+    for line in open(path, encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) == 3 and os.path.exists(f[1]):
+            samples = pcm16k(f[1])
+            if samples:
+                t = Track(samples, int(f[2]))
+                if any(t.loud(x) for x in t.db):
+                    refs[f[0]] = t
+    return refs
+
 def turn_report(a, m, script, all_words):
-    """Per turn: when the test played it, how loud the recording is there, how much was
-    transcribed. Returns the turns the test failed to play: sox hung on every try and the
-    recording is silent there. A turn sox played on time that the recording lacks is the
-    app's capture, so it stays in. Empty when that can't be told."""
+    """Per turn: when the test played it, whether the virtual device carried it (the test's
+    own recording of BlackHole, when it has one), how much of it is in the app's recording,
+    and how much was transcribed. Returns the turns the app never got: the device carried
+    nothing there, or (without a reference) the player hung on every try and the recording
+    is silent there. A turn the device carried that the recording lacks is the app's, so it
+    stays in. Empty when that can't be told."""
     tries = {}
     for line in open(a.turns, encoding="utf-8"):
         f = line.split()
-        if len(f) in (4, 5, 6):   # turn, start, end, speech ms[, try[, sox exit code]]
+        if len(f) in (4, 5, 6):   # turn, start, end, speech ms[, try[, exit code]]
             n, t0, t1, speech_ms = (int(x) for x in f[:4])
             rc = int(f[5]) if len(f) == 6 else 0
             tries.setdefault(n, []).append((t0, t1, speech_ms, rc != 0 or t1 - t0 > speech_ms + 3000))
@@ -102,72 +165,88 @@ def turn_report(a, m, script, all_words):
         out("WARN", "Meeting: each turn's playback and level", f"no play windows ({len(tries)}) or no startedAt in the meeting")
         return set()
     samples = pcm16k(a.audio) if a.audio and os.path.exists(a.audio) else None
-    floor = None
-    if samples:
-        every = sorted(frame_db(samples, 0, len(samples) // 16))
-        floor = every[len(every) // 10] if every else None
+    rec = Track(samples, started) if samples else None
+    refs = read_refs(a.ref)
 
-    def peak_at(at, took, speech_ms, replayed=False):
+    def window(k, ts, speech_ms):
         # A replayed try ends where the next one starts, so it's measured short of that;
         # the try that played gets half a second more for the capture's own delay.
-        end = at + took - 300 if replayed else at + max(took, speech_ms) + 500
-        fr = frame_db(samples, max(0, at), end)
-        return max(fr) if fr else -120.0
-
-    def audible(peak):
-        return peak > -50 and (floor is None or peak > floor + 20)
+        e0, e1 = ts[k][0], ts[k][1]
+        return (e0, e1 - 300) if k < len(ts) - 1 else (e0, e0 + max(e1 - e0, speech_ms) + 500)
 
     cells, missing, stalls, replays, silent = [], [], [], [], set()
     turns = script["turns"]
     for n in sorted(tries):
         if n < 1 or n > len(turns):
             continue
-        t0, t1, speech_ms, hung = tries[n][-1]   # the try that played (or the last one)
+        ts = tries[n]
+        t0, t1, speech_ms, hung = ts[-1]   # the try that played (or the last one)
         at, took = t0 - started, t1 - t0
+        w = window(len(ts) - 1, ts, speech_ms)
+        dev = refs.get("system" if turns[n - 1]["who"] == "them" else "mic")
         r = recall(turns[n - 1]["text"], all_words)
-        peak = peak_at(at, took, speech_ms) if samples else None
-        level = f" {peak:.0f}dB" if peak is not None else ""
-        again = f" (try {len(tries[n])})" if len(tries[n]) > 1 else ""
-        cells.append(f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s{level} {r}%{again}")
-        for k, (e0, e1, _, _) in enumerate(tries[n][:-1], 1):
-            first = f"try {k} at {(e0 - started) / 1000:.1f} s hung for {(e1 - e0) / 1000:.1f} s"
-            if samples:
-                p1 = peak_at(e0 - started, e1 - e0, speech_ms, replayed=True)
-                first += (f" and was heard anyway ({p1:.0f} dBFS), so the turn may show twice" if audible(p1)
-                          else f" with nothing played ({p1:.0f} dBFS)")
+        cell = f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s"
+        if rec:
+            cell += f" {rec.peak(*w):.0f}dB"
+        if dev or rec:
+            cell += f" dev {dev.share(*w) if dev else '?'}%/rec {rec.share(*w) if rec else '?'}%"
+        cells.append(cell + f" {r}%" + (f" (try {len(ts)})" if len(ts) > 1 else ""))
+        for k in range(len(ts) - 1):
+            e0, e1 = ts[k][0], ts[k][1]
+            first = f"try {k + 1} at {(e0 - started) / 1000:.1f} s hung for {(e1 - e0) / 1000:.1f} s"
+            if rec:
+                first += (" and was heard anyway, so the turn may show twice" if rec.heard(*window(k, ts, speech_ms))
+                          else " with nothing played")
             replays.append(f"turn {n}: {first}")
         if took > speech_ms + 3000:
-            stalls.append(f"turn {n}: sox took {took / 1000:.1f} s for {speech_ms / 1000:.1f} s of speech")
-        heard = samples is None or any(audible(peak_at(e0 - started, e1 - e0, speech_ms, replayed=k < len(tries[n]) - 1))
-                                       for k, (e0, e1, _, _) in enumerate(tries[n]))
-        if not heard and hung:
+            stalls.append(f"turn {n}: the player took {took / 1000:.1f} s for {speech_ms / 1000:.1f} s of speech")
+        heard = rec is None or any(rec.heard(*window(k, ts, speech_ms)) for k in range(len(ts)))
+        carried = dev.share(*w) if dev else None
+        dev_heard = dev is None or any(dev.heard(*window(k, ts, speech_ms)) for k in range(len(ts)))
+        # With a reference the device decides (the app's recording can hold a neighbouring
+        # turn's overlap there); without one, the player must have hung and the recording be silent.
+        if (not dev_heard) if dev else (not heard and hung):
             silent.add(n)
         if r < 85:
-            if not samples:
+            got = rec.share(*w) if rec else 0
+            if not rec:
                 where = "the recording couldn't be read"
+            elif dev and not dev_heard:
+                where = "BlackHole carried nothing there (the test's own recording of the device), so the test's voice never reached the app"
+            elif dev and got < carried / 2:
+                where = (f"BlackHole carried it ({carried}% of the window has sound) but the app's recording has {got}%, "
+                         "so the app's capture lost it")
             elif heard:
-                where = f"the recording has sound there ({peak:.0f} dBFS peak, floor {floor:.0f}), so it was captured but not transcribed"
+                where = (f"the app's recording has it ({got}% of the window has sound{f', BlackHole {carried}%' if dev else ''}), "
+                         "so it was captured but not transcribed")
             elif hung:
-                where = f"the recording is silent there ({peak:.0f} dBFS peak) and the player hung, so the test's voice didn't reach the app"
+                where = "the recording is silent there and the player hung, so the test's voice didn't reach the app"
             else:
-                where = f"sox played it on time, but the recording is silent there ({peak:.0f} dBFS peak), so the app's capture missed it"
+                where = "the player finished on time, but the recording is silent there, so the app's capture missed it"
             missing.append(f"turn {n} at {at / 1000:.1f} s is {r}% transcribed; {where}")
-    out("INFO", "Meeting: each turn (start in the recording, sox time/speech length, peak level, recall)", " | ".join(cells))
+    out("INFO", "Meeting: each turn (start in the recording, player time/speech length, peak level, "
+        "share with sound on BlackHole/in the app's recording, recall)", " | ".join(cells))
     if replays:
         out("INFO", "Meeting: turns the test played again", "; ".join(replays) + " (the player hung opening the virtual device)")
     if stalls:
         out("WARN", "Meeting: the test played each turn on time", "; ".join(stalls) + " (the virtual device stalled; later turns start late)")
     for line in missing:
         out("INFO", "Meeting: where a turn went", line)
-    if samples:
+    if rec:
+        end = started + len(rec.db) * 100
+        out("INFO", "Meeting: the app's recording, a character a second from the start", rec.strip(started, end))
+        for name, t in sorted(refs.items()):
+            out("INFO", f"Meeting: BlackHole ({name}) as the test recorded it, same scale", t.strip(started, end))
         if silent:
             out("FAIL", "Meeting: the test's voice reached the app",
-                f"turn(s) {', '.join(map(str, sorted(silent)))}: the player hung on every try and the recording is silent there, so the "
-                "runner's virtual audio device didn't play them. A test problem, not the app's; re-run. The transcript check leaves "
-                "those turns out")
+                f"turn(s) {', '.join(map(str, sorted(silent)))}: "
+                + ("BlackHole carried nothing there" if refs else "the player hung on every try and the recording is silent there")
+                + ", so the runner's virtual audio device didn't play them. A test problem, not the app's; re-run. "
+                "The transcript check leaves those turns out")
         else:
             out("PASS", "Meeting: the test's voice reached the app", f"all {len(cells)} turns played"
-                + (f", {sum(len(v) > 1 for v in tries.values())} of them after a replay" if replays else ""))
+                + (f", {sum(len(v) > 1 for v in tries.values())} of them after a replay" if replays else "")
+                + ("" if refs else "; no reference recording of the devices"))
     return silent
 
 def main():
@@ -178,6 +257,7 @@ def main():
     ap.add_argument("--wall-ms", type=int, default=0, help="time between the start and stop keys")
     ap.add_argument("--audio", default="")
     ap.add_argument("--turns", default="", help="play windows: turn, start ms, end ms, speech ms (epoch ms, tab-separated)")
+    ap.add_argument("--ref", default="", help="the test's recordings of the virtual devices: name, wav, start epoch ms (tab-separated)")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
@@ -239,7 +319,7 @@ def main():
             worst = (r, i, t["text"])
     total = recall(" ".join(t["text"] for _, t in heard), all_words)
     ok = total >= 85 and worst[0] >= 60
-    left_out = f"; left out turn(s) {', '.join(map(str, sorted(silent)))}, silent in the recording" if silent else ""
+    left_out = f"; left out turn(s) {', '.join(map(str, sorted(silent)))}, which never reached the app" if silent else ""
     out("PASS" if ok else "FAIL", P + "scripted words are in the transcript",
         f"{total}% of the script (need 85%); weakest turn {worst[1]}: {worst[0]}% (need 60%) \"{worst[2][:70]}\"{left_out}")
 

@@ -27,7 +27,7 @@ show_meeting_log() {
   for key in meetingNotesSpeed meetingNotesGpuProfile; do
     record INFO "$P saved $key" "$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); print("none" if v is None else json.dumps(v, separators=(",", ":")))' "$(app_config)" "$key" 2>/dev/null)"
   done
-  grep -a -E '\[Meeting(STT|Audio|Notes)?\]|meeting|speed check' "$(app_log)" 2>/dev/null | tail -n 200 > "$OUT/meeting-log.txt"
+  grep -a -E '\[Meeting[A-Za-z]*\]|meeting|speed check|[Ss]ystem audio|audio tap|came back empty|device_invalidated' "$(app_log)" 2>/dev/null | tail -n 200 > "$OUT/meeting-log.txt"
   echo "::group::App log: meeting lines (last 80)"
   tail -n 80 "$OUT/meeting-log.txt" | sed -E \
     -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
@@ -39,6 +39,16 @@ show_meeting_log() {
   if [ -n "$last" ]; then
     echo "::group::Transcript of $(basename "$last") (the test's scripted voices)"
     python3 "$here/../meeting-transcript.py" "$last" 2>&1 | tail -n 60
+    echo "::endgroup::"
+    # The meeting's own counters (numbers only; the transcript is above), for reading a
+    # failure without the artifact.
+    echo "::group::Meeting JSON: stats, audio, capture, warnings"
+    python3 -c '
+import json, sys
+m = json.load(open(sys.argv[1]))
+for k in ("stats", "audio", "capture", "warnings", "stopReason", "status"):
+    print(k + ": " + json.dumps(m.get(k), separators=(",", ":"))[:4000])
+' "$last" 2>&1
     echo "::endgroup::"
   fi
   # The transcriber host inherits the app's stdio, so whisper.cpp and ggml write their own
@@ -233,6 +243,19 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   sleep 2
   local i pids=()
   : > "$OUT/meeting-turns.tsv"
+  # The test's own recording of each virtual device while it plays (BlackHole's input is a
+  # loopback of its output), so the check can tell a turn the device never carried from one
+  # the app's capture lost. Started before the first turn, stopped (SIGINT, so sox writes
+  # the header) after the last; a recorder that hangs or fails just leaves no reference.
+  local refs=() ref_name ref_dev
+  : > "$OUT/meeting-ref.tsv"
+  for ref_name in system mic; do
+    ref_dev="$out_dev"; [ "$ref_name" = mic ] && ref_dev="BlackHole 2ch"
+    printf '%s\t%s\t%s\n' "$ref_name" "$OUT/meeting-ref-$ref_name.wav" "$(now_ms)" >> "$OUT/meeting-ref.tsv"
+    with_timeout 300 sox -q -t coreaudio -c 2 "$ref_dev" -r 16000 -c 1 -b 16 "$OUT/meeting-ref-$ref_name.wav" 2> /dev/null &
+    refs+=($!)
+  done
+  sleep 1
   for i in "${!files[@]}"; do
     local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$out_dev"
     local len; len=$(speech_tenths "${files[$i]}")
@@ -251,6 +274,8 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   done
   wait "${pids[@]}" 2> /dev/null
   sleep 2
+  kill -INT "${refs[@]}" 2> /dev/null
+  wait "${refs[@]}" 2> /dev/null
 
   # The Meetings tab shows the progress after Stop.
   open -a "$APP"; sleep 2
@@ -302,7 +327,7 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   # 5. The saved meeting.
   cp "$meeting" "$OUT/meeting-$(basename "$meeting")" 2> /dev/null   # transcript of a scripted voice: nothing private
   python3 "$here/../meeting-check.py" "$meeting" "$script_json" --platform mac --wall-ms "$wall_ms" \
-    --audio "${meeting%.json}.mp3" --turns "$OUT/meeting-turns.tsv" \
+    --audio "${meeting%.json}.mp3" --turns "$OUT/meeting-turns.tsv" --ref "$OUT/meeting-ref.tsv" \
     --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
