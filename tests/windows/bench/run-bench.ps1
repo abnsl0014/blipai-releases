@@ -1,20 +1,26 @@
-# Times one Whisper pass per setting (see whisper-cpu-bench.js) for each engine variant given,
-# with both models at 2 threads (what the app uses on a 4-core PC) and at all threads. One
-# process per pass, killed after 10 minutes. Prints RESULT or ERR lines and adds them to the
-# job summary under $Title.
-param([Parameter(Mandatory)][string[]]$Variants, [Parameter(Mandatory)][string]$Title)
+# Times one Whisper pass per setting (see whisper-cpu-bench.js) for each engine variant, model,
+# recording and thread count given; by default both models on speech.wav at 2 threads (what the
+# app uses on a 4-core PC) and at all threads. One process per pass, killed after 10 minutes.
+# Prints RESULT or ERR lines and adds them to the job summary under $Title.
+param(
+  [Parameter(Mandatory)][string[]]$Variants,
+  [Parameter(Mandatory)][string]$Title,
+  [string[]]$Models = @('ggml-base.bin', 'ggml-large-v3-turbo-q5_0.bin'),
+  [string[]]$Wavs = @('speech.wav'),
+  [int[]]$Threads = @(2, [Environment]::ProcessorCount)
+)
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:RUNNER_TEMP 'bench'
 Set-Location $dir
 # Next to node_modules: node resolves require() from the script's folder, not the cwd.
 $script = Join-Path $dir 'whisper-cpu-bench.js'
 Copy-Item (Join-Path $PSScriptRoot 'whisper-cpu-bench.js') $script -Force
-$cpus = [Environment]::ProcessorCount
 $rows = @()
 foreach ($variant in $Variants) {
-  foreach ($model in 'ggml-base.bin', 'ggml-large-v3-turbo-q5_0.bin') {
-    foreach ($threads in @(2, $cpus) | Select-Object -Unique) {
-      $p = Start-Process -FilePath node -ArgumentList "`"$script`"", $model, 'speech.wav', $threads, $variant -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+  foreach ($model in $Models) {
+   foreach ($wav in $Wavs) {
+    foreach ($threads in $Threads | Select-Object -Unique) {
+      $p = Start-Process -FilePath node -ArgumentList "`"$script`"", $model, $wav, $threads, $variant -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
       $null = $p.Handle  # keeps ExitCode readable after WaitForExit
       if (-not $p.WaitForExit(600000)) { $p.Kill($true); $line = "RESULT variant=$variant model=$model threads=$threads pass=>600000ms (killed)" }
       else {
@@ -26,6 +32,7 @@ foreach ($variant in $Variants) {
       Write-Host $line
       $rows += $line
     }
+   }
   }
 }
 "### $Title`n" | Add-Content $env:GITHUB_STEP_SUMMARY

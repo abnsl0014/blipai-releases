@@ -5,12 +5,14 @@
 # shipped: the engine packages Blip ships (@fugood/whisper.node 1.0.22), in its CPU build and its
 #   Vulkan build (which falls back to its own CPU code without a GPU). Their win32-x64 builds use
 #   SSE2 only (no AVX2/FMA/F16C kernels), unlike the darwin-x64 build of the same version.
-# avx2: the same version built from source with AVX, AVX2, FMA, F16C and BMI2 turned on, to see
-#   what a CPU build that uses them would give Blip on the same runner and audio.
+# build: whisper.node built from source (its default branch: 1.0.22 has no tag) with AVX, AVX2,
+#   FMA, F16C and BMI2 turned on, and again with them off as the control, to see what a CPU build
+#   that uses them would give Blip on the same runner and audio. Run 47986357932: about 9x faster
+#   for turbo q5 and 12x for base than the shipped build.
 #
 # Run by hand (Run workflow, once this file is on the default branch) to time both. A push that
 # changes the benchmark also runs it, since a branch's workflow can't be started by hand: a push
-# times the avx2 build only (the shipped builds' numbers don't change; see run 47982155591).
+# times the source builds only (the shipped builds' numbers don't change; see run 47982155591).
 name: Whisper CPU benchmark
 
 on:
@@ -47,41 +49,58 @@ jobs:
       - name: Time one pass per setting (10 min limit each)
         run: ./tests/windows/bench/run-bench.ps1 -Variants default, vulkan -Title 'Shipped builds (@fugood/whisper.node 1.0.22)'
 
-  avx2:
+  # The newest whisper.node built from source twice: with AVX2 and without (the control, so the
+  # difference is the instruction set, not the newer whisper.cpp). 1.0.22 has no tag to build.
+  build:
+    name: built ${{ matrix.variant }}
     runs-on: ${{ inputs.runner || 'windows-2025' }}
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: avx2
+            cmake: --CDGGML_NATIVE=OFF --CDGGML_AVX=ON --CDGGML_AVX2=ON --CDGGML_FMA=ON --CDGGML_F16C=ON --CDGGML_BMI2=ON
+            models: ggml-base.bin, ggml-small-q5_1.bin, ggml-large-v3-turbo-q5_0.bin
+            wavs: speech.wav, speech-28s.wav
+            threads: 2, 4
+          - variant: sse2
+            cmake: --CDGGML_NATIVE=OFF --CDGGML_AVX=OFF --CDGGML_AVX2=OFF --CDGGML_FMA=OFF --CDGGML_F16C=OFF --CDGGML_BMI2=OFF
+            models: ggml-base.bin, ggml-large-v3-turbo-q5_0.bin
+            wavs: speech.wav
+            threads: 4
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Engine packages, models and speech
-        run: ./tests/windows/bench/setup-bench.ps1
-      - name: Build whisper.node 1.0.22 from source with AVX2, FMA and F16C
+        run: ./tests/windows/bench/setup-bench.ps1 -Models ('${{ matrix.models }}' -split ',\s*')
+      - name: Build whisper.node from source (${{ matrix.variant }})
         run: |
+          $repo = 'https://github.com/mybigday/whisper.node.git'
+          $tags = git ls-remote --tags $repo | ForEach-Object { ($_ -split "`t")[1] -replace '^refs/tags/', '' -replace '\^\{\}$', '' } | Sort-Object -Unique
+          Write-Host "tags: $(($tags | Select-Object -Last 15) -join ', ')"
           $src = Join-Path $env:RUNNER_TEMP 'whisper.node'
-          git clone --depth 1 --branch v1.0.22 --recurse-submodules --shallow-submodules https://github.com/mybigday/whisper.node.git $src
-          if ($LASTEXITCODE) {
-            Write-Host "::warning::no v1.0.22 tag to build; building the default branch instead"
-            Remove-Item -Recurse -Force $src -ErrorAction SilentlyContinue
-            git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/mybigday/whisper.node.git $src
-            if ($LASTEXITCODE) { throw "clone failed ($LASTEXITCODE)" }
-          }
+          git clone --depth 1 --recurse-submodules --shallow-submodules $repo $src
+          if ($LASTEXITCODE) { throw "clone failed ($LASTEXITCODE)" }
           Set-Location $src
           git log -1 --format='whisper.node %h %s'
-          git -C whisper.cpp log -1 --format='whisper.cpp %h %s'
-          # Only the build tools: the optional dependencies are every prebuilt platform package, CUDA included.
           npm install --no-audit --no-fund --ignore-scripts --omit=optional
           if ($LASTEXITCODE) { throw "npm install failed ($LASTEXITCODE)" }
-          npx cmake-js compile --CDGGML_NATIVE=OFF --CDGGML_AVX=ON --CDGGML_AVX2=ON --CDGGML_FMA=ON --CDGGML_F16C=ON --CDGGML_BMI2=ON
+          npx cmake-js compile ${{ matrix.cmake }}
           if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
           $built = Get-ChildItem -Recurse -Path build -Filter index.node | Select-Object -First 1
-          if (-not $built) { throw "no index.node under build\" }
+          if (-not $built) { throw "no index.node under build" }
           "built $($built.FullName) $($built.Length) bytes"
           # As a variant package, so the benchmark loads it the way the app loads its builds.
-          $pkg = Join-Path $env:RUNNER_TEMP 'bench\node_modules\@fugood\node-whisper-win32-x64-avx2'
+          $pkg = Join-Path $env:RUNNER_TEMP 'bench\node_modules\@fugood\node-whisper-win32-x64-${{ matrix.variant }}'
           New-Item -ItemType Directory -Force -Path $pkg | Out-Null
           Copy-Item $built.FullName $pkg
-          '{"name":"@fugood/node-whisper-win32-x64-avx2","version":"1.0.22","main":"index.node"}' | Set-Content (Join-Path $pkg 'package.json')
+          '{"name":"@fugood/node-whisper-win32-x64-${{ matrix.variant }}","version":"0.0.0","main":"index.node"}' | Set-Content (Join-Path $pkg 'package.json')
       - name: Time one pass per setting (10 min limit each)
-        run: ./tests/windows/bench/run-bench.ps1 -Variants avx2 -Title 'whisper.node 1.0.22 built with AVX2, FMA and F16C'
+        run: >-
+          ./tests/windows/bench/run-bench.ps1 -Variants ${{ matrix.variant }}
+          -Title 'whisper.node (default branch) built ${{ matrix.variant }}'
+          -Models ('${{ matrix.models }}' -split ',\s*') -Wavs ('${{ matrix.wavs }}' -split ',\s*')
+          -Threads ('${{ matrix.threads }}' -split ',\s*')
