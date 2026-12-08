@@ -351,6 +351,11 @@ def main():
     out("PASS" if st.get("sttFailed", 0) == 0 else "FAIL", P + "no failed transcription parts", f"sttFailed {st.get('sttFailed')}, {st.get('sttFailedMs')} ms")
     gave_up = [w for w in warns if w in ("transcription-failed", "stt-failing", "transcription-incomplete", "stt-start-failed")]
     out("PASS" if not gave_up else "FAIL", P + "no give-up or incomplete warning", f"warnings: {', '.join(warns) or 'none'}")
+    # From 0.5.12-beta.5 the Mac call-audio helper queues what the app hasn't read yet and,
+    # past 60 s of it, drops the excess and says so at stop ('output_dropped').
+    lost = [w for w in warns if w and "output_dropped" in w]
+    if lost or "mainLag" in st:
+        out("FAIL" if lost else "PASS", P + "the call-audio helper kept every sample", f"warnings: {', '.join(warns) or 'none'}")
     dropped = st.get("audioDroppedMs")
     out("PASS" if dropped == 0 else "FAIL", P + "no audio dropped from the recording", f"audioDroppedMs {dropped}")
     pads = au.get("pads") or {}
@@ -365,6 +370,10 @@ def main():
     out("INFO", P + "audio rate", json.dumps(au.get("rate"))[:200])
     out("INFO", P + "parts sent to the transcriber", f"segments {json.dumps(st.get('segments'))}, skipped as no speech {st.get('noSpeech')}, mic parts gated as echo {st.get('micGated')}"
         + (f", came back empty {json.dumps(st.get('emptyParts'))}" if 'emptyParts' in st else ""))
+    if "mainLag" in st:   # from 0.5.12-beta.5: the longest the app's main process went unanswered
+        lag = st.get("mainLag") or {}
+        out("INFO", P + "main process blocked", f"longest {lag.get('maxMs')} ms, {lag.get('over1s')} time(s) over 1 s"
+            + (f"; tail re-runs {stt.get('tailReruns')}" if "tailReruns" in stt else ""))
 
     # Recording.
     audio = m.get("audio") or {}
