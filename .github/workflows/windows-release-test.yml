@@ -31,6 +31,7 @@ on:
   push:
     paths:
       - "tests/windows/**"
+      - "!tests/windows/bench/**"
       - "tests/meeting-*"
       - ".github/workflows/windows-release-test.yml"
 
