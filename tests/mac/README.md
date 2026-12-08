@@ -142,7 +142,12 @@ with the build workflows' `beta_features: meeting_notes`).
    `tracks` with a noise floor about -69 dBFS under everything, so the players never output
    exact digital silence between turns. On macOS 26 `tracks` lost the same turns in every run
    while `per-turn` didn't; this tells whether the system-audio tap drops a process that has
-   been playing exact zeros.
+   been playing exact zeros (it does: `tracks-noise` kept every turn on beta.8). In both
+   tracks modes the check also lines the test's own BlackHole recordings up with the tracks,
+   a second of speech at a time ("playback as BlackHole carried it"). A lag that grows means
+   the player was held up; one that shrinks means the recorder lost samples; exact silence
+   where the track has speech is a dropout. That's how the app's tap rebuilds would show up
+   if they disturbed other apps' audio.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing
