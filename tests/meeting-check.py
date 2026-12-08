@@ -86,50 +86,89 @@ def frame_db(samples, start_ms, end_ms, frame_ms=100):
     return out
 
 def turn_report(a, m, script, all_words):
-    """Per turn: when the test played it, how loud the recording is there, how much was transcribed."""
-    rows = []
+    """Per turn: when the test played it, how loud the recording is there, how much was
+    transcribed. Returns the turns the test failed to play: sox hung on every try and the
+    recording is silent there. A turn sox played on time that the recording lacks is the
+    app's capture, so it stays in. Empty when that can't be told."""
+    tries = {}
     for line in open(a.turns, encoding="utf-8"):
         f = line.split()
-        if len(f) == 4:
-            rows.append(tuple(int(x) for x in f))
+        if len(f) in (4, 5, 6):   # turn, start, end, speech ms[, try[, sox exit code]]
+            n, t0, t1, speech_ms = (int(x) for x in f[:4])
+            rc = int(f[5]) if len(f) == 6 else 0
+            tries.setdefault(n, []).append((t0, t1, speech_ms, rc != 0 or t1 - t0 > speech_ms + 3000))
     started = int(m.get("startedAt") or 0)
-    if not rows or not started:
-        out("WARN", "Meeting: each turn's playback and level", f"no play windows ({len(rows)}) or no startedAt in the meeting")
-        return
+    if not tries or not started:
+        out("WARN", "Meeting: each turn's playback and level", f"no play windows ({len(tries)}) or no startedAt in the meeting")
+        return set()
     samples = pcm16k(a.audio) if a.audio and os.path.exists(a.audio) else None
     floor = None
     if samples:
         every = sorted(frame_db(samples, 0, len(samples) // 16))
         floor = every[len(every) // 10] if every else None
-    cells, missing, stalls = [], [], []
+
+    def peak_at(at, took, speech_ms, replayed=False):
+        # A replayed try ends where the next one starts, so it's measured short of that;
+        # the try that played gets half a second more for the capture's own delay.
+        end = at + took - 300 if replayed else at + max(took, speech_ms) + 500
+        fr = frame_db(samples, max(0, at), end)
+        return max(fr) if fr else -120.0
+
+    def audible(peak):
+        return peak > -50 and (floor is None or peak > floor + 20)
+
+    cells, missing, stalls, replays, silent = [], [], [], [], set()
     turns = script["turns"]
-    for n, t0, t1, speech_ms in rows:
+    for n in sorted(tries):
         if n < 1 or n > len(turns):
             continue
+        t0, t1, speech_ms, hung = tries[n][-1]   # the try that played (or the last one)
         at, took = t0 - started, t1 - t0
         r = recall(turns[n - 1]["text"], all_words)
-        level = ""
-        if samples:
-            fr = frame_db(samples, max(0, at), at + max(took, speech_ms) + 500)
-            peak = max(fr) if fr else None
-            level = f" {peak:.0f}dB" if peak is not None else " n/a"
-        cells.append(f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s{level} {r}%")
+        peak = peak_at(at, took, speech_ms) if samples else None
+        level = f" {peak:.0f}dB" if peak is not None else ""
+        again = f" (try {len(tries[n])})" if len(tries[n]) > 1 else ""
+        cells.append(f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s{level} {r}%{again}")
+        for e0, e1, _, _ in tries[n][:-1]:
+            first = f"try 1 at {(e0 - started) / 1000:.1f} s hung for {(e1 - e0) / 1000:.1f} s"
+            if samples:
+                p1 = peak_at(e0 - started, e1 - e0, speech_ms, replayed=True)
+                first += (f" and was heard anyway ({p1:.0f} dBFS), so the turn may show twice" if audible(p1)
+                          else f" with nothing played ({p1:.0f} dBFS)")
+            replays.append(f"turn {n}: {first}")
         if took > speech_ms + 3000:
             stalls.append(f"turn {n}: sox took {took / 1000:.1f} s for {speech_ms / 1000:.1f} s of speech")
+        heard = samples is None or any(audible(peak_at(e0 - started, e1 - e0, speech_ms, replayed=k < len(tries[n]) - 1))
+                                       for k, (e0, e1, _, _) in enumerate(tries[n]))
+        if not heard and hung:
+            silent.add(n)
         if r < 85:
             if not samples:
                 where = "the recording couldn't be read"
+            elif heard:
+                where = f"the recording has sound there ({peak:.0f} dBFS peak, floor {floor:.0f}), so it was captured but not transcribed"
+            elif hung:
+                where = f"the recording is silent there ({peak:.0f} dBFS peak) and sox hung, so the test's voice didn't reach the app"
             else:
-                peak = max(fr) if fr else -120.0
-                heard = peak > -50 and (floor is None or peak > floor + 20)
-                where = (f"the recording has sound there ({peak:.0f} dBFS peak, floor {floor:.0f}), so it was captured but not transcribed"
-                         if heard else f"the recording is silent there ({peak:.0f} dBFS peak), so the test's voice didn't reach the app")
+                where = f"sox played it on time, but the recording is silent there ({peak:.0f} dBFS peak), so the app's capture missed it"
             missing.append(f"turn {n} at {at / 1000:.1f} s is {r}% transcribed; {where}")
     out("INFO", "Meeting: each turn (start in the recording, sox time/speech length, peak level, recall)", " | ".join(cells))
+    if replays:
+        out("INFO", "Meeting: turns the test played a second time", "; ".join(replays) + " (sox hung opening the virtual device)")
     if stalls:
         out("WARN", "Meeting: the test played each turn on time", "; ".join(stalls) + " (the virtual device stalled; later turns start late)")
     for line in missing:
         out("INFO", "Meeting: where a turn went", line)
+    if samples:
+        if silent:
+            out("FAIL", "Meeting: the test's voice reached the app",
+                f"turn(s) {', '.join(map(str, sorted(silent)))}: sox hung on every try and the recording is silent there, so the "
+                "runner's virtual audio device didn't play them. A test problem, not the app's; re-run. The transcript check leaves "
+                "those turns out")
+        else:
+            out("PASS", "Meeting: the test's voice reached the app", f"all {len(cells)} turns played"
+                + (f", {len(replays)} of them on a second try" if replays else ""))
+    return silent
 
 def main():
     ap = argparse.ArgumentParser()
@@ -189,19 +228,20 @@ def main():
         else:
             out("FAIL", P + "your side (mic) is transcribed", f"{you_on_mic}% of You's words on the mic channel ({you_on_sys}% on the call channel)")
 
-    # Every turn, and the whole script.
+    # Every turn, and the whole script. A turn the recording is silent for never reached the
+    # app (the turn check above fails for it); the transcript is judged on the turns it heard.
+    silent = turn_report(a, m, script, all_words) if a.turns and os.path.exists(a.turns) else set()
+    heard = [(i, t) for i, t in enumerate(script["turns"], 1) if i not in silent] or list(enumerate(script["turns"], 1))
     worst = None
-    for i, t in enumerate(script["turns"], 1):
+    for i, t in heard:
         r = recall(t["text"], all_words)
         if worst is None or r < worst[0]:
             worst = (r, i, t["text"])
-    total = recall(" ".join(t["text"] for t in script["turns"]), all_words)
+    total = recall(" ".join(t["text"] for _, t in heard), all_words)
     ok = total >= 85 and worst[0] >= 60
+    left_out = f"; left out turn(s) {', '.join(map(str, sorted(silent)))}, silent in the recording" if silent else ""
     out("PASS" if ok else "FAIL", P + "scripted words are in the transcript",
-        f"{total}% of the script (need 85%); weakest turn {worst[1]}: {worst[0]}% (need 60%) \"{worst[2][:70]}\"")
-
-    if a.turns and os.path.exists(a.turns):
-        turn_report(a, m, script, all_words)
+        f"{total}% of the script (need 85%); weakest turn {worst[1]}: {worst[0]}% (need 60%) \"{worst[2][:70]}\"{left_out}")
 
     # Planted facts.
     flat = " ".join(e.get("text", "") for e in shown).lower()

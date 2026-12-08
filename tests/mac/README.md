@@ -106,11 +106,16 @@ with the build workflows' `beta_features: meeting_notes`).
    an echo; no failed parts or give-up warning, no audio dropped, no silence padded after
    the start, no clipped samples; the transcriber's timings; the MP3 recording within 3 s
    of the meeting's length; and the AI notes, with the planted facts.
-   Each turn's play window goes to `meeting-turns.tsv`. The check prints, per turn, where it
-   starts in the recording, how long sox took against the speech's length (a stalled
-   virtual device is a warning), the recording's peak level there and the recall; for a
-   turn under 85 % it says whether the recording has sound there (captured but not
-   transcribed: the app's fault) or is silent (the test's voice never reached the app).
+   sox sometimes hangs opening a virtual device and plays nothing (about one meeting turn a
+   run). Each turn gets its own speech length + 6 s, and a turn that hangs is played once
+   more. Every try (start, end, sox's exit code) goes to `meeting-turns.tsv`. The check
+   prints, per turn, where it starts in the recording, how long sox took against the
+   speech's length (a stalled virtual device is a warning), the recording's peak level there
+   and the recall, and lists the turns played twice. For a turn under 85 % it says whether
+   the recording has sound there (captured but not transcribed: the app), is silent where
+   sox played on time (the app's capture missed it), or is silent where sox hung (the test).
+   A turn sox hung on every try fails "the test's voice reached the app", a test problem to
+   re-run, and the transcript check leaves it out, saying so.
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

@@ -206,26 +206,37 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   # seconds of their own and the app rewrites the file on every save.
   record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("startedAt") or 0))' "$meeting") - t_start )) ms${hud:+; prompt: $hud}"
 
-  # 3. The conversation. Each turn's play window (when sox started and returned, epoch ms)
-  # goes to meeting-turns.tsv, so the check can say whether a turn missing from the
-  # transcript is in the recording at all, or the playback stalled.
+  # 3. The conversation. Now and then sox hangs opening a virtual device and plays nothing
+  # (as speak_to in lib.sh knows; in the meeting it hit about one turn a run, and with a 30 s
+  # limit that turn was lost). play_turn gives each turn its own length + 6 s and plays a
+  # hung turn once more. Every try (turn, start and end in epoch ms, speech ms, try, sox's
+  # exit code) goes to meeting-turns.tsv, so the check can say whether a turn missing from
+  # the transcript is in the recording at all, and whose fault that is.
+  play_turn() {  # play_turn TURN FILE DEVICE TENTHS
+    local try t0 rc
+    for try in 1 2; do
+      t0=$(now_ms)
+      with_timeout $(( $4 / 10 + 6 )) sox -q "$2" -t coreaudio "$3"; rc=$?
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$t0" "$(now_ms)" $(( $4 * 100 )) "$try" "$rc" >> "$OUT/meeting-turns.tsv"
+      [ "$rc" = 0 ] && return 0
+      echo "$(date -u +%T) sox into $3 failed or hung (exit $rc, try $try): meeting turn $1" >> "$OUT/sox-retries.txt"
+    done
+    return 1
+  }
   sleep 2
-  local i pids=() t_play
+  local i pids=()
   : > "$OUT/meeting-turns.tsv"
   for i in "${!files[@]}"; do
     local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$out_dev"
     local len; len=$(speech_tenths "${files[$i]}")
     local ov; ov=$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")
-    t_play=$(now_ms)
     if [ "$ov" -gt 0 ]; then
       # Overlap: the next turn starts before this one ends.
-      with_timeout 30 sox -q "${files[$i]}" -t coreaudio "$dev" &
+      play_turn $((i + 1)) "${files[$i]}" "$dev" "$len" &
       pids+=($!)
-      printf '%s\t%s\t%s\t%s\n' $((i + 1)) "$t_play" $((t_play + len * 100)) $((len * 100)) >> "$OUT/meeting-turns.tsv"
       sleep "$(python3 -c "print(max(0.5, ($len - $ov) / 10))")"
     else
-      with_timeout 30 sox -q "${files[$i]}" -t coreaudio "$dev" || echo "$(date -u +%T) sox failed: turn $((i + 1))" >> "$OUT/sox-retries.txt"
-      printf '%s\t%s\t%s\t%s\n' $((i + 1)) "$t_play" "$(now_ms)" $((len * 100)) >> "$OUT/meeting-turns.tsv"
+      play_turn $((i + 1)) "${files[$i]}" "$dev" "$len"
       sleep 0.6
     fi
     local pa; pa=$(python3 -c "print(float('${pauses[$i]}'))")
