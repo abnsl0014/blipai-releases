@@ -35,7 +35,12 @@ show_meeting_log() {
     -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
   echo "::endgroup::"
-  local last; last=$(ls "$(dirname "$(app_config)")/meeting-notes"/m-*.json 2>/dev/null | sort | tail -n 1)
+  # The meeting the stage checked; else the newest. Any meeting started after it is named,
+  # since a second Option+M can start one.
+  local dir; dir="$(dirname "$(app_config)")/meeting-notes"
+  local last="${MEETING_CHECKED:-$(ls "$dir"/m-*.json 2>/dev/null | sort | tail -n 1)}"
+  local later; later=$(ls "$dir"/m-*.json 2>/dev/null | sort | awk -v m="$last" '$0 > m' | xargs -n1 basename 2>/dev/null | tr '\n' ' ')
+  [ -n "$later" ] && record WARN "$P only one meeting in the test" "also started: $later"
   if [ -n "$last" ]; then
     echo "::group::Transcript of $(basename "$last") (the test's scripted voices)"
     python3 "$here/../meeting-transcript.py" "$last" 2>&1 | tail -n 60
@@ -214,6 +219,7 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   fi
   # Timed by the meeting's own startedAt (when capture began), since the UI dumps above take
   # seconds of their own and the app rewrites the file on every save.
+  MEETING_CHECKED=$meeting
   record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("startedAt") or 0))' "$meeting") - t_start )) ms${hud:+; prompt: $hud}"
 
   # 3. The conversation. Now and then sox hangs opening a virtual device and plays nothing
@@ -290,9 +296,16 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   local tab; tab=$(press "Meetings" "Blip AI")
   record INFO "$P Meetings tab opened" "$(cut -c1-100 <<< "$tab")"
 
-  # 4. Stop.
+  # 4. Stop. If the meeting already ended on its own (the app stops one after minutes of
+  # silence, 'auto-silence'), pressing the shortcut would start a second meeting instead,
+  # so say so and don't press it.
   local t_stop; t_stop=$(now_ms)
-  "$KEYS" chord alt+m
+  local still; still=$(python3 -c 'import json, sys; m = json.load(open(sys.argv[1])); print(m.get("status"), m.get("stopReason"))' "$meeting" 2>/dev/null)
+  if [ "${still%% *}" = recording ]; then
+    "$KEYS" chord alt+m
+  else
+    record FAIL "$P still recording when the test pressed Stop" "status ${still:-unreadable}: it ended before the test's Stop"
+  fi
   sleep 0.7
   ui_dump meeting-stop
   local stop_hud; stop_hud=$(grep -v '^== window' "$OUT/ui-meeting-stop.txt" 2>/dev/null | grep -iE 'meeting|transcrib|notes' | head -n 2 | tr '\n' '|')
@@ -353,5 +366,6 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   return 0
 }
 MEETING_STAGE_RAN=
+MEETING_CHECKED=
 meeting_stage
 [ -n "$MEETING_STAGE_RAN" ] && show_meeting_log
