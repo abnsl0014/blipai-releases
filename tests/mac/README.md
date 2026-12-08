@@ -106,6 +106,11 @@ with the build workflows' `beta_features: meeting_notes`).
    an echo; no failed parts or give-up warning, no audio dropped, no silence padded after
    the start, no clipped samples; the transcriber's timings; the MP3 recording within 3 s
    of the meeting's length; and the AI notes, with the planted facts.
+   Each turn's play window goes to `meeting-turns.tsv`. The check prints, per turn, where it
+   starts in the recording, how long sox took against the speech's length (a stalled
+   virtual device is a warning), the recording's peak level there and the recall; for a
+   turn under 85 % it says whether the recording has sound there (captured but not
+   transcribed: the app's fault) or is silent (the test's voice never reached the app).
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

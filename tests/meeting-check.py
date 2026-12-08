@@ -7,7 +7,11 @@ STATUS<TAB>check<TAB>detail (the same format as results.tsv), and writes the tim
 the file named by --timings as key=value lines.
 
   meeting-check.py MEETING_JSON SCRIPT_JSON --platform mac|windows --wall-ms N
-                   [--audio FILE] [--timings OUT] [--notes-expected yes|no]
+                   [--audio FILE] [--turns TSV] [--timings OUT] [--notes-expected yes|no]
+
+--turns names the play window of each turn (turn, start and end in epoch ms, the speech's
+own length in ms), so a turn missing from the transcript can be told apart: silent in the
+recording (the test's playback stalled or failed), or recorded but not transcribed.
 
 Word-error bound: the voices are synthetic and reach the app over a clean digital path,
 where Whisper large-v3-turbo misses about 2-5 % of words. Each turn must keep at least 60 %
@@ -16,7 +20,7 @@ whole script at least 85 % (all channels together; on Windows the virtual cable 
 voices on both channels, and the overlap mixes them there, so a little more is lost).
 Numbers are checked as facts, not as words, because Whisper writes "42" for "forty two".
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, array, json, math, os, re, subprocess, sys, tempfile, wave
 
 def words(s):
     return re.findall(r"[a-z0-9']+", (s or "").lower().replace("’", "'"))
@@ -46,6 +50,87 @@ def audio_seconds(path):
             return float(m.group(1))
     return None
 
+def pcm16k(path):
+    """The recording as 16 kHz mono 16-bit samples (afconvert on macOS, else ffmpeg), or None."""
+    fd, tmp = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    try:
+        for cmd in (["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", path, tmp],
+                    ["ffmpeg", "-v", "error", "-y", "-i", path, "-ac", "1", "-ar", "16000", "-f", "wav", tmp]):
+            try:
+                if subprocess.run(cmd, capture_output=True, timeout=120).returncode == 0 and os.path.getsize(tmp) > 44:
+                    with wave.open(tmp, "rb") as w:
+                        if w.getsampwidth() != 2 or w.getframerate() != 16000:
+                            continue
+                        samples = array.array("h", w.readframes(w.getnframes()))
+                        if sys.byteorder == "big":
+                            samples.byteswap()
+                        return samples
+            except Exception:
+                continue
+        return None
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+def frame_db(samples, start_ms, end_ms, frame_ms=100):
+    """dBFS of each 100 ms frame between start_ms and end_ms."""
+    n = 16 * frame_ms
+    out = []
+    for i in range(max(0, start_ms * 16), min(len(samples), end_ms * 16) - n + 1, n):
+        f = samples[i:i + n]
+        rms = math.sqrt(sum(x * x for x in f) / n) if n else 0
+        out.append(20 * math.log10(rms / 32768) if rms > 0 else -120.0)
+    return out
+
+def turn_report(a, m, script, all_words):
+    """Per turn: when the test played it, how loud the recording is there, how much was transcribed."""
+    rows = []
+    for line in open(a.turns, encoding="utf-8"):
+        f = line.split()
+        if len(f) == 4:
+            rows.append(tuple(int(x) for x in f))
+    started = int(m.get("startedAt") or 0)
+    if not rows or not started:
+        out("WARN", "Meeting: each turn's playback and level", f"no play windows ({len(rows)}) or no startedAt in the meeting")
+        return
+    samples = pcm16k(a.audio) if a.audio and os.path.exists(a.audio) else None
+    floor = None
+    if samples:
+        every = sorted(frame_db(samples, 0, len(samples) // 16))
+        floor = every[len(every) // 10] if every else None
+    cells, missing, stalls = [], [], []
+    turns = script["turns"]
+    for n, t0, t1, speech_ms in rows:
+        if n < 1 or n > len(turns):
+            continue
+        at, took = t0 - started, t1 - t0
+        r = recall(turns[n - 1]["text"], all_words)
+        level = ""
+        if samples:
+            fr = frame_db(samples, max(0, at), at + max(took, speech_ms) + 500)
+            peak = max(fr) if fr else None
+            level = f" {peak:.0f}dB" if peak is not None else " n/a"
+        cells.append(f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s{level} {r}%")
+        if took > speech_ms + 3000:
+            stalls.append(f"turn {n}: sox took {took / 1000:.1f} s for {speech_ms / 1000:.1f} s of speech")
+        if r < 85:
+            if not samples:
+                where = "the recording couldn't be read"
+            else:
+                peak = max(fr) if fr else -120.0
+                heard = peak > -50 and (floor is None or peak > floor + 20)
+                where = (f"the recording has sound there ({peak:.0f} dBFS peak, floor {floor:.0f}), so it was captured but not transcribed"
+                         if heard else f"the recording is silent there ({peak:.0f} dBFS peak), so the test's voice didn't reach the app")
+            missing.append(f"turn {n} at {at / 1000:.1f} s is {r}% transcribed; {where}")
+    out("INFO", "Meeting: each turn (start in the recording, sox time/speech length, peak level, recall)", " | ".join(cells))
+    if stalls:
+        out("WARN", "Meeting: the test played each turn on time", "; ".join(stalls) + " (the virtual device stalled; later turns start late)")
+    for line in missing:
+        out("INFO", "Meeting: where a turn went", line)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("meeting")
@@ -53,6 +138,7 @@ def main():
     ap.add_argument("--platform", required=True)
     ap.add_argument("--wall-ms", type=int, default=0, help="time between the start and stop keys")
     ap.add_argument("--audio", default="")
+    ap.add_argument("--turns", default="", help="play windows: turn, start ms, end ms, speech ms (epoch ms, tab-separated)")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
@@ -114,6 +200,9 @@ def main():
     out("PASS" if ok else "FAIL", P + "scripted words are in the transcript",
         f"{total}% of the script (need 85%); weakest turn {worst[1]}: {worst[0]}% (need 60%) \"{worst[2][:70]}\"")
 
+    if a.turns and os.path.exists(a.turns):
+        turn_report(a, m, script, all_words)
+
     # Planted facts.
     flat = " ".join(e.get("text", "") for e in shown).lower()
     for f in script["facts"]:
@@ -154,6 +243,7 @@ def main():
     have = all(k in stt for k in ("passes", "avgPassMs", "drainMs"))
     out("PASS" if have and stt.get("passes", 0) > 0 else "FAIL", P + "transcriber timings recorded (stats.stt)", json.dumps(stt)[:300])
     out("INFO", P + "audio rate", json.dumps(au.get("rate"))[:200])
+    out("INFO", P + "parts sent to the transcriber", f"segments {json.dumps(st.get('segments'))}, skipped as no speech {st.get('noSpeech')}, mic parts gated as echo {st.get('micGated')}")
 
     # Recording.
     audio = m.get("audio") or {}

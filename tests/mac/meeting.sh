@@ -206,20 +206,26 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   # seconds of their own and the app rewrites the file on every save.
   record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("startedAt") or 0))' "$meeting") - t_start )) ms${hud:+; prompt: $hud}"
 
-  # 3. The conversation.
+  # 3. The conversation. Each turn's play window (when sox started and returned, epoch ms)
+  # goes to meeting-turns.tsv, so the check can say whether a turn missing from the
+  # transcript is in the recording at all, or the playback stalled.
   sleep 2
-  local i pids=()
+  local i pids=() t_play
+  : > "$OUT/meeting-turns.tsv"
   for i in "${!files[@]}"; do
     local dev="BlackHole 2ch"; [ "${whos[$i]}" = them ] && dev="$out_dev"
     local len; len=$(speech_tenths "${files[$i]}")
     local ov; ov=$(python3 -c "print(int(float('${overlaps[$i]}') * 10))")
+    t_play=$(now_ms)
     if [ "$ov" -gt 0 ]; then
       # Overlap: the next turn starts before this one ends.
       with_timeout 30 sox -q "${files[$i]}" -t coreaudio "$dev" &
       pids+=($!)
+      printf '%s\t%s\t%s\t%s\n' $((i + 1)) "$t_play" $((t_play + len * 100)) $((len * 100)) >> "$OUT/meeting-turns.tsv"
       sleep "$(python3 -c "print(max(0.5, ($len - $ov) / 10))")"
     else
       with_timeout 30 sox -q "${files[$i]}" -t coreaudio "$dev" || echo "$(date -u +%T) sox failed: turn $((i + 1))" >> "$OUT/sox-retries.txt"
+      printf '%s\t%s\t%s\t%s\n' $((i + 1)) "$t_play" "$(now_ms)" $((len * 100)) >> "$OUT/meeting-turns.tsv"
       sleep 0.6
     fi
     local pa; pa=$(python3 -c "print(float('${pauses[$i]}'))")
@@ -278,7 +284,8 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   # 5. The saved meeting.
   cp "$meeting" "$OUT/meeting-$(basename "$meeting")" 2> /dev/null   # transcript of a scripted voice: nothing private
   python3 "$here/../meeting-check.py" "$meeting" "$script_json" --platform mac --wall-ms "$wall_ms" \
-    --audio "${meeting%.json}.mp3" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
+    --audio "${meeting%.json}.mp3" --turns "$OUT/meeting-turns.tsv" \
+    --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"
