@@ -261,7 +261,10 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   for ref_name in system mic; do
     ref_dev="$out_dev"; [ "$ref_name" = mic ] && ref_dev="BlackHole 2ch"
     printf '%s\t%s\t%s\n' "$ref_name" "$OUT/meeting-ref-$ref_name.wav" "$(now_ms)" >> "$OUT/meeting-ref.tsv"
-    with_timeout 300 sox -q -t coreaudio -c 2 "$ref_dev" -r 16000 -c 1 -b 16 "$OUT/meeting-ref-$ref_name.wav" 2> /dev/null &
+    # perl directly, not with_timeout: that is a shell function, so in the background $! would be
+    # a subshell, and killing it left sox recording until the 300 s alarm. perl execs sox, so
+    # $! is sox itself.
+    perl -e 'alarm shift; exec @ARGV' 300 sox -q -t coreaudio -c 2 "$ref_dev" -r 16000 -c 1 -b 16 "$OUT/meeting-ref-$ref_name.wav" 2> /dev/null &
     refs+=($!)
   done
   sleep 1
