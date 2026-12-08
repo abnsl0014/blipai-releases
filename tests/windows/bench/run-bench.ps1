@@ -19,15 +19,16 @@ $rows = @()
 foreach ($variant in $Variants) {
   foreach ($model in $Models) {
    foreach ($wav in $Wavs) {
-    foreach ($threads in $Threads | Select-Object -Unique) {
-      $p = Start-Process -FilePath node -ArgumentList "`"$script`"", $model, $wav, $threads, $variant -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+    # $n, not $threads: variable names ignore case, so that would be the [int[]] parameter.
+    foreach ($n in $Threads | Select-Object -Unique) {
+      $p = Start-Process -FilePath node -ArgumentList "`"$script`"", $model, $wav, $n, $variant -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
       $null = $p.Handle  # keeps ExitCode readable after WaitForExit
-      if (-not $p.WaitForExit(600000)) { $p.Kill($true); $line = "RESULT variant=$variant model=$model threads=$threads pass=>600000ms (killed)" }
+      if (-not $p.WaitForExit(600000)) { $p.Kill($true); $line = "RESULT variant=$variant model=$model wav=$wav threads=$n pass=>600000ms (killed)" }
       else {
         $line = (Get-Content out.txt | Where-Object { $_ -match '^(RESULT|ERR)' }) -join ' '
-        if (-not $line) { $line = "ERR variant=$variant model=$model threads=$threads exit=$($p.ExitCode): $((Get-Content err.txt -Tail 4) -join ' | ')" }
+        if (-not $line) { $line = "ERR variant=$variant model=$model wav=$wav threads=$n exit=$($p.ExitCode): $((Get-Content err.txt -Tail 4) -join ' | ')" }
         # whisper.node quietly loads the default build when a variant's package is missing.
-        if (Select-String -Path err.txt -Pattern 'Not found package' -Quiet) { $line = "ERR variant=$variant model=$model threads=${threads}: its package didn't load, so this pass ran on the default build: $line" }
+        if (Select-String -Path err.txt -Pattern 'Not found package' -Quiet) { $line = "ERR variant=$variant model=$model wav=$wav threads=${n}: its package didn't load, so this pass ran on the default build: $line" }
       }
       Write-Host $line
       $rows += $line
