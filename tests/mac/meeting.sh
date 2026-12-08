@@ -265,7 +265,7 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   # time it ran lost samples, and the check won't use it. A recorder that hangs or fails just
   # leaves no reference.
   local refs=() ref_name ref_dev
-  : > "$OUT/meeting-ref.tsv"
+  : > "$OUT/meeting-ref.tsv"; : > "$OUT/meeting-tracks.tsv"
   for ref_name in system mic; do
     ref_dev="$out_dev"; [ "$ref_name" = mic ] && ref_dev="BlackHole 2ch"
     printf '%s\t%s\t%s\n' "$ref_name" "$OUT/meeting-ref-$ref_name.wav" "$(now_ms)" >> "$OUT/meeting-ref.tsv"
@@ -328,6 +328,7 @@ PY
     local track_len t_tracks t_end p_them p_you rc_them rc_you n who st ln rc
     track_len=$(speech_tenths "$RUNNER_TEMP/meeting-track-them.wav")
     t_tracks=$(now_ms)
+    printf 'them\t%s\t%s\nyou\t%s\t%s\n' "$RUNNER_TEMP/meeting-track-them.wav" "$t_tracks" "$RUNNER_TEMP/meeting-track-you.wav" "$t_tracks" > "$OUT/meeting-tracks.tsv"
     with_timeout $(( track_len / 10 + 10 )) sox -q "$RUNNER_TEMP/meeting-track-them.wav" -t coreaudio "$out_dev" & p_them=$!
     with_timeout $(( track_len / 10 + 10 )) sox -q "$RUNNER_TEMP/meeting-track-you.wav" -t coreaudio "BlackHole 2ch" & p_you=$!
     wait "$p_them"; rc_them=$?
@@ -425,7 +426,7 @@ PY
   cp "$meeting" "$OUT/meeting-$(basename "$meeting")" 2> /dev/null   # transcript of a scripted voice: nothing private
   python3 "$here/../meeting-check.py" "$meeting" "$script_json" --platform mac --wall-ms "$wall_ms" \
     --audio "${meeting%.json}.mp3" --turns "$OUT/meeting-turns.tsv" --ref "$OUT/meeting-ref.tsv" \
-    --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
+    --tracks "$OUT/meeting-tracks.tsv" --timings "$OUT/meeting-timings.txt" > "$OUT/meeting-check.tsv" 2> "$OUT/meeting-check.err"
   local status check detail
   while IFS=$'\t' read -r status check detail; do [ -n "$status" ] && record "$status" "$check" "$detail"; done < "$OUT/meeting-check.tsv"
   [ -s "$OUT/meeting-check.err" ] && record FAIL "$P meeting check ran" "$(tail -n 2 "$OUT/meeting-check.err" | tr '\n' ' ' | cut -c1-200)"

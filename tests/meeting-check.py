@@ -165,6 +165,94 @@ def read_refs(path):
         out("INFO", "Meeting: the test's recordings of BlackHole", "; ".join(notes))
     return refs
 
+def env10(samples, rate):
+    """RMS of each 10 ms frame."""
+    n = rate // 100
+    return [math.sqrt(sum(x * x for x in samples[i:i + n]) / n) for i in range(0, len(samples) - n + 1, n)]
+
+def corr(x, y):
+    n = len(x)
+    if n < 2 or len(y) != n:
+        return 0.0
+    mx, my = sum(x) / n, sum(y) / n
+    sxy = sum((p - mx) * (q - my) for p, q in zip(x, y))
+    sxx, syy = sum((p - mx) ** 2 for p in x), sum((q - my) ** 2 for q in y)
+    return sxy / math.sqrt(sxx * syy) if sxx > 0 and syy > 0 else 0.0
+
+def playback_report(a, m):
+    """Tracks playback only: line the test's recording of each BlackHole device up against the
+    track the player sent to it, a second of speech at a time. The lag should stay put. If it
+    grows, the player was held up (another app playing to the device would have had a gap);
+    if it shrinks, the recorder lost samples (another app recording from it would have too).
+    Frames of exact digital silence in the recording where the track has speech are dropouts.
+    This is how the app's tap rebuilds would show up as disturbing other apps' audio."""
+    if not a.tracks or not os.path.exists(a.tracks) or not a.ref or not os.path.exists(a.ref):
+        return
+    refs = {}
+    for line in open(a.ref, encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) >= 3 and os.path.exists(f[1]):
+            refs[f[0]] = (f[1], int(f[2]))
+    started = int(m.get("startedAt") or 0)
+    clock = lambda ms: f"{max(0, ms) // 60000}:{max(0, ms) // 1000 % 60:02d}.{max(0, ms) // 100 % 10}"
+    for line in open(a.tracks, encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) != 3 or not os.path.exists(f[1]):
+            continue
+        who, path, t0 = f[0], f[1], int(f[2])
+        name = "system" if who == "them" else "mic"
+        if name not in refs:
+            continue
+        with wave.open(path, "rb") as w:
+            rate = w.getframerate()
+            tr = array.array("h", w.readframes(w.getnframes()))
+        if sys.byteorder == "big":
+            tr.byteswap()
+        rs = pcm16k(refs[name][0])
+        if not rs:
+            continue
+        te, re_ = env10(tr, rate), env10(rs, 16000)
+        off = (t0 - refs[name][1]) // 10   # where track frame 0 should sit in the recording
+        thr = max(te) / 30 if te else 0     # speech: within ~30 dB of the track's loudest frame
+        lags, prev = [], None
+        for c in range(0, len(te) - 100, 100):
+            if sum(1 for x in te[c:c + 100] if x > thr) < 30:
+                continue
+            w0, w1 = max(0, c - 50), min(len(te), c + 150)
+            win, best = te[w0:w1], (-1.0, 0)
+            span = range(-300, 301) if prev is None else range(prev - 150, prev + 151)
+            for lag in span:
+                s = w0 + off + lag
+                if s < 0 or s + len(win) > len(re_):
+                    continue
+                r = corr(win, re_[s:s + len(win)])
+                if r > best[0]:
+                    best = (r, lag)
+            if best[0] < 0.6:
+                continue
+            prev = best[1]
+            drop = [k for k in range(c, c + 100) if te[k] > thr and 0 <= k + off + prev < len(re_) and re_[k + off + prev] == 0]
+            lags.append((t0 + c * 10 - started, prev * 10, best[0], drop))
+        if not lags:
+            out("INFO", f"Meeting: playback as BlackHole carried it ({who})", "couldn't line the recording up with the track")
+            continue
+        # A second that straddles a jump matches neither side well and gets a lag of its own;
+        # the lag changes are counted between seconds that agree with a neighbour.
+        steady = [x for i, x in enumerate(lags)
+                  if any(0 <= j < len(lags) and abs(lags[j][1] - x[1]) < 30 for j in (i - 1, i + 1))] or lags
+        parts, base, last = [f"lag {steady[0][1]:+d} ms at {clock(steady[0][0])}"], steady[0][1], steady[0]
+        for cur in steady[1:]:
+            d = cur[1] - last[1]
+            if abs(d) >= 30:
+                parts.append(f"{d:+d} ms between {clock(last[0])} and {clock(cur[0])} ("
+                             + ("player held up" if d > 0 else "recorder lost samples") + ")")
+            last = cur
+        drops = [(t, len(d)) for t, _, _, d in lags if d]
+        detail = "; ".join(parts) + (f"; net {steady[-1][1] - base:+d} ms over {len(lags)} s of speech" if len(parts) > 1 else f"; steady over {len(lags)} s of speech")
+        detail += "; dropouts in speech: " + (", ".join(f"{n * 10} ms near {clock(t)}" for t, n in drops) if drops else "none")
+        detail += f"; worst match r={min(x[2] for x in lags):.2f}"
+        out("INFO", f"Meeting: playback as BlackHole carried it ({who})", detail)
+
 def turn_report(a, m, script, all_words):
     """Per turn: when the test played it, whether the virtual device carried it (the test's
     own recording of BlackHole, when it has one), how much of it is in the app's recording,
@@ -289,6 +377,7 @@ def main():
     ap.add_argument("--audio", default="")
     ap.add_argument("--turns", default="", help="play windows: turn, start ms, end ms, speech ms (epoch ms, tab-separated)")
     ap.add_argument("--ref", default="", help="the test's recordings of the virtual devices: name, wav, start and stop epoch ms (tab-separated)")
+    ap.add_argument("--tracks", default="", help="tracks playback: who, wav, start epoch ms (tab-separated)")
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
@@ -342,6 +431,7 @@ def main():
     # Every turn, and the whole script. A turn the recording is silent for never reached the
     # app (the turn check above fails for it); the transcript is judged on the turns it heard.
     silent = turn_report(a, m, script, all_words) if a.turns and os.path.exists(a.turns) else set()
+    playback_report(a, m)
     heard = [(i, t) for i, t in enumerate(script["turns"], 1) if i not in silent] or list(enumerate(script["turns"], 1))
     worst = None
     for i, t in heard:
