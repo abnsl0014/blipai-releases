@@ -195,6 +195,43 @@ for t in json.load(open(sys.argv[1]))["turns"]:
   esac
   record INFO "$P voices" "Them: ${them_voice:-default} on $them_dev ($them_where, recorded as call audio); You: ${you_voice:-default} into BlackHole 2ch (the mic)"
 
+  # per-turn-probe: does the app's tap hang other apps' audio players? sox now and then hangs
+  # opening a virtual device, and on macOS 26 those hangs fell inside runs of the app's tap
+  # rebuilds (once a second while it reads zeros and another process "plays"). A hung player
+  # outputs nothing, which by itself keeps the app rebuilding, so the turns can't tell cause
+  # from effect. hang_probe opens a player on the other side's device COUNT times, each with
+  # a second of digital silence and a 6 s limit: once before the meeting (no tap), and once
+  # with the meeting on before turn 1, when the test's recorders count as playing and the tap
+  # reads zeros, so a macOS 26 build rebuilds once a second all through it. Both phases run
+  # with the same two recorders open. Every open goes to meeting-probe.tsv (phase, try, start
+  # and end in epoch ms, exit code); a try is hung if it was killed or took over 4 s.
+  hang_probe() {  # hang_probe PHASE LABEL COUNT
+    local silence="$RUNNER_TEMP/probe-silence.wav" k t0 t1 rc hung=0 times=""
+    [ -s "$silence" ] || sox -q -n -r 48000 -c 2 -b 16 "$silence" trim 0 1
+    for k in $(seq 1 "$3"); do
+      t0=$(now_ms)
+      with_timeout 6 sox -q "$silence" -t coreaudio "$them_dev" > /dev/null 2>&1; rc=$?
+      t1=$(now_ms)
+      printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$k" "$t0" "$t1" "$rc" >> "$OUT/meeting-probe.tsv"
+      { [ "$rc" != 0 ] || [ $((t1 - t0)) -gt 4000 ]; } && hung=$((hung + 1))
+      times="$times $((t1 - t0))"
+      sleep 0.5
+    done
+    record INFO "$P player hang probe: $2" "$hung of $3 hung (killed, or over 4 s for 1 s of silence) on $them_dev; ms each:$times"
+  }
+  if [ "${MEETING_PLAYBACK:-}" = per-turn-probe ]; then
+    : > "$OUT/meeting-probe.tsv"
+    local probe_recs=() probe_dev
+    for probe_dev in "$them_dev" "BlackHole 2ch"; do
+      perl -e 'alarm shift; exec @ARGV' 120 sox -q -t coreaudio -c 2 "$probe_dev" -n 2> /dev/null &
+      probe_recs+=($!)
+    done
+    sleep 2
+    hang_probe before "before the meeting (no tap), with two recorders open" 20
+    kill -TERM "${probe_recs[@]}" 2> /dev/null; sleep 1; kill -KILL "${probe_recs[@]}" 2> /dev/null
+    wait "${probe_recs[@]}" 2> /dev/null
+  fi
+
   # 2. Start with the shortcut. From 0.5.12 the app times one transcription pass after it's
   # turned on (its speed check, logged as "speed check: …") and a Mac that fails it shows
   # "too slow" instead of recording. A runner may fail it: record that, then mark the
@@ -303,6 +340,10 @@ for t in json.load(open(sys.argv[1]))["turns"]:
     refs+=($!)
   done
   sleep 1
+  if [ "${MEETING_PLAYBACK:-}" = per-turn-probe ]; then
+    sleep 2   # the tap has read zeros for a while, so a rebuilding build is rebuilding now
+    hang_probe during "meeting on, before turn 1 (the tap reads zeros while the recorders play)" 20
+  fi
   if [ "${MEETING_PLAYBACK:-per-turn}" = tracks ] || [ "${MEETING_PLAYBACK:-}" = tracks-noise ]; then
     # tracks-noise: the same, plus a constant noise floor (peak 12 of 32767, about -69 dBFS) so
     # neither player ever outputs exact digital zeros between turns, as a call app may not.
