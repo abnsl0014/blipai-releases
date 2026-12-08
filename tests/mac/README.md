@@ -107,15 +107,19 @@ with the build workflows' `beta_features: meeting_notes`).
    the start, no clipped samples; the transcriber's timings; the MP3 recording within 3 s
    of the meeting's length; and the AI notes, with the planted facts.
    sox sometimes hangs opening a virtual device and plays nothing (about one meeting turn a
-   run). Each turn gets its own speech length + 6 s, and a turn that hangs is played once
-   more. Every try (start, end, sox's exit code) goes to `meeting-turns.tsv`. The check
-   prints, per turn, where it starts in the recording, how long sox took against the
-   speech's length (a stalled virtual device is a warning), the recording's peak level there
-   and the recall, and lists the turns played twice. For a turn under 85 % it says whether
-   the recording has sound there (captured but not transcribed: the app), is silent where
-   sox played on time (the app's capture missed it), or is silent where sox hung (the test).
-   A turn sox hung on every try fails "the test's voice reached the app", a test problem to
-   re-run, and the transcript check leaves it out, saying so.
+   run, now and then twice running). Each try gets the turn's speech length + 6 s, and a
+   turn that hangs is played up to twice more: with afplay for a "them" turn (it goes to
+   the default output), with sox after a second's pause for a "you" turn. Every try (start,
+   end, exit code) goes to `meeting-turns.tsv`. The check prints, per turn, where it starts
+   in the recording, how long the player took against the speech's length (a stalled
+   virtual device is a warning), the recording's peak level there and the recall, and lists
+   the turns played again. For a turn under 85 % it says whether the recording has sound
+   there (captured but not transcribed: the app), is silent where the player finished on
+   time (the app's capture missed it), or is silent where the player hung (the test). A
+   turn the player hung on every try fails "the test's voice reached the app", a test
+   problem to re-run, and the transcript check leaves it out, saying so. "Parts sent to the
+   transcriber" includes the parts that came back empty (`stats.emptyParts`, from
+   0.5.12-beta.4).
 
 The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
 and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing

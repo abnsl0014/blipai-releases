@@ -129,8 +129,8 @@ def turn_report(a, m, script, all_words):
         level = f" {peak:.0f}dB" if peak is not None else ""
         again = f" (try {len(tries[n])})" if len(tries[n]) > 1 else ""
         cells.append(f"t{n} {at // 60000}:{at // 1000 % 60:02d} {took / 1000:.1f}/{speech_ms / 1000:.1f}s{level} {r}%{again}")
-        for e0, e1, _, _ in tries[n][:-1]:
-            first = f"try 1 at {(e0 - started) / 1000:.1f} s hung for {(e1 - e0) / 1000:.1f} s"
+        for k, (e0, e1, _, _) in enumerate(tries[n][:-1], 1):
+            first = f"try {k} at {(e0 - started) / 1000:.1f} s hung for {(e1 - e0) / 1000:.1f} s"
             if samples:
                 p1 = peak_at(e0 - started, e1 - e0, speech_ms, replayed=True)
                 first += (f" and was heard anyway ({p1:.0f} dBFS), so the turn may show twice" if audible(p1)
@@ -148,13 +148,13 @@ def turn_report(a, m, script, all_words):
             elif heard:
                 where = f"the recording has sound there ({peak:.0f} dBFS peak, floor {floor:.0f}), so it was captured but not transcribed"
             elif hung:
-                where = f"the recording is silent there ({peak:.0f} dBFS peak) and sox hung, so the test's voice didn't reach the app"
+                where = f"the recording is silent there ({peak:.0f} dBFS peak) and the player hung, so the test's voice didn't reach the app"
             else:
                 where = f"sox played it on time, but the recording is silent there ({peak:.0f} dBFS peak), so the app's capture missed it"
             missing.append(f"turn {n} at {at / 1000:.1f} s is {r}% transcribed; {where}")
     out("INFO", "Meeting: each turn (start in the recording, sox time/speech length, peak level, recall)", " | ".join(cells))
     if replays:
-        out("INFO", "Meeting: turns the test played a second time", "; ".join(replays) + " (sox hung opening the virtual device)")
+        out("INFO", "Meeting: turns the test played again", "; ".join(replays) + " (the player hung opening the virtual device)")
     if stalls:
         out("WARN", "Meeting: the test played each turn on time", "; ".join(stalls) + " (the virtual device stalled; later turns start late)")
     for line in missing:
@@ -162,12 +162,12 @@ def turn_report(a, m, script, all_words):
     if samples:
         if silent:
             out("FAIL", "Meeting: the test's voice reached the app",
-                f"turn(s) {', '.join(map(str, sorted(silent)))}: sox hung on every try and the recording is silent there, so the "
+                f"turn(s) {', '.join(map(str, sorted(silent)))}: the player hung on every try and the recording is silent there, so the "
                 "runner's virtual audio device didn't play them. A test problem, not the app's; re-run. The transcript check leaves "
                 "those turns out")
         else:
             out("PASS", "Meeting: the test's voice reached the app", f"all {len(cells)} turns played"
-                + (f", {len(replays)} of them on a second try" if replays else ""))
+                + (f", {sum(len(v) > 1 for v in tries.values())} of them after a replay" if replays else ""))
     return silent
 
 def main():
@@ -281,9 +281,10 @@ def main():
         f"clipped {mix.get('clipped')}, limited {mix.get('limited')}, inputClipped {json.dumps(mix.get('inputClipped'))}" if mix else "no stats.audio.mix in the meeting")
     stt = st.get("stt") or {}
     have = all(k in stt for k in ("passes", "avgPassMs", "drainMs"))
-    out("PASS" if have and stt.get("passes", 0) > 0 else "FAIL", P + "transcriber timings recorded (stats.stt)", json.dumps(stt)[:300])
+    out("PASS" if have and stt.get("passes", 0) > 0 else "FAIL", P + "transcriber timings recorded (stats.stt)", json.dumps(stt)[:600])
     out("INFO", P + "audio rate", json.dumps(au.get("rate"))[:200])
-    out("INFO", P + "parts sent to the transcriber", f"segments {json.dumps(st.get('segments'))}, skipped as no speech {st.get('noSpeech')}, mic parts gated as echo {st.get('micGated')}")
+    out("INFO", P + "parts sent to the transcriber", f"segments {json.dumps(st.get('segments'))}, skipped as no speech {st.get('noSpeech')}, mic parts gated as echo {st.get('micGated')}"
+        + (f", came back empty {json.dumps(st.get('emptyParts'))}" if 'emptyParts' in st else ""))
 
     # Recording.
     audio = m.get("audio") or {}

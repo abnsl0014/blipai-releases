@@ -208,18 +208,25 @@ for t in json.load(open(sys.argv[1]))["turns"]:
 
   # 3. The conversation. Now and then sox hangs opening a virtual device and plays nothing
   # (as speak_to in lib.sh knows; in the meeting it hit about one turn a run, and with a 30 s
-  # limit that turn was lost). play_turn gives each turn its own length + 6 s and plays a
-  # hung turn once more. Every try (turn, start and end in epoch ms, speech ms, try, sox's
-  # exit code) goes to meeting-turns.tsv, so the check can say whether a turn missing from
-  # the transcript is in the recording at all, and whose fault that is.
+  # limit that turn was lost; on beta.4's macos-26 run it hung twice running on one turn).
+  # play_turn gives each try the turn's length + 6 s and plays a hung turn up to twice more.
+  # A "them" turn goes to the default output, so its replays use afplay (Audio Queue, not
+  # sox's CoreAudio device open); a "you" turn has to name BlackHole 2ch, so sox again after
+  # a second's pause. Every try (turn, start and end in epoch ms, speech ms, try, exit code)
+  # goes to meeting-turns.tsv, so the check can say whether a turn missing from the
+  # transcript is in the recording at all, and whose fault that is.
   play_turn() {  # play_turn TURN FILE DEVICE TENTHS
-    local try t0 rc
-    for try in 1 2; do
+    local try t0 rc player
+    for try in 1 2 3; do
+      player=sox
+      [ "$try" -gt 1 ] && [ "$3" = "$out_dev" ] && player=afplay
       t0=$(now_ms)
-      with_timeout $(( $4 / 10 + 6 )) sox -q "$2" -t coreaudio "$3"; rc=$?
+      if [ "$player" = afplay ]; then with_timeout $(( $4 / 10 + 6 )) afplay "$2"; rc=$?
+      else with_timeout $(( $4 / 10 + 6 )) sox -q "$2" -t coreaudio "$3"; rc=$?; fi
       printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$t0" "$(now_ms)" $(( $4 * 100 )) "$try" "$rc" >> "$OUT/meeting-turns.tsv"
       [ "$rc" = 0 ] && return 0
-      echo "$(date -u +%T) sox into $3 failed or hung (exit $rc, try $try): meeting turn $1" >> "$OUT/sox-retries.txt"
+      echo "$(date -u +%T) $player into $3 failed or hung (exit $rc, try $try): meeting turn $1" >> "$OUT/sox-retries.txt"
+      [ "$player" = sox ] && sleep 1
     done
     return 1
   }
