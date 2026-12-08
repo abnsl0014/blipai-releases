@@ -3,6 +3,7 @@
 // whisper.cpp can't be interrupted inside its encoder, so the caller enforces any
 // time limit by killing the process.
 // usage: node whisper-cpu-bench.js MODEL_FILE WAV_16K_MONO THREADS [VARIANT=default]
+// VARIANT picks the package @fugood/node-whisper-win32-x64[-VARIANT]; only 'vulkan' asks for the GPU.
 const fs = require('fs');
 const os = require('os');
 const [model, wav, threads, variant = 'default'] = process.argv.slice(2);
@@ -15,7 +16,7 @@ const pcm = b.buffer.slice(b.byteOffset + off + 8, b.byteOffset + off + 8 + b.re
 const keepAlive = setInterval(() => {}, 1 << 30);
 (async () => {
   const t0 = Date.now();
-  const ctx = await initWhisper({ filePath: model, useGpu: variant !== 'default' }, variant);
+  const ctx = await initWhisper({ filePath: model, useGpu: variant === 'vulkan' }, variant);
   const loadMs = Date.now() - t0;
   const t = Date.now();
   const { promise } = ctx.transcribeData(pcm, { language: 'en', temperature: 0, maxThreads: Number(threads) });

@@ -1,10 +1,16 @@
-# How fast is the meeting transcriber on a PC without a GPU? Times one Whisper pass with the
-# engine package Blip ships (@fugood/whisper.node 1.0.22) on GitHub's Windows runners: the
-# meeting model (turbo q5) and the small base model, at 2 threads (what the app uses on a
-# 4-core PC) and at all threads, in the CPU build and in the Vulkan build (which falls back
-# to its own CPU code without a GPU). Nothing is uploaded except the timings.
-# Run by hand (Run workflow, once this file is on the default branch). A push that changes
-# the benchmark itself also runs it, since a branch's workflow can't be started by hand.
+# How fast is the meeting transcriber on a PC without a GPU? Times one Whisper pass on GitHub's
+# Windows runners with the meeting model (turbo q5) and the small base model, at 2 threads (what
+# the app uses on a 4-core PC) and at all threads. Nothing is uploaded except the timings.
+#
+# shipped: the engine packages Blip ships (@fugood/whisper.node 1.0.22), in its CPU build and its
+#   Vulkan build (which falls back to its own CPU code without a GPU). Their win32-x64 builds use
+#   SSE2 only (no AVX2/FMA/F16C kernels), unlike the darwin-x64 build of the same version.
+# avx2: the same version built from source with AVX, AVX2, FMA, F16C and BMI2 turned on, to see
+#   what a CPU build that uses them would give Blip on the same runner and audio.
+#
+# Run by hand (Run workflow, once this file is on the default branch) to time both. A push that
+# changes the benchmark also runs it, since a branch's workflow can't be started by hand: a push
+# times the avx2 build only (the shipped builds' numbers don't change; see run 47982155591).
 name: Whisper CPU benchmark
 
 on:
@@ -22,62 +28,60 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
-  bench:
+  shipped:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ inputs.runner || 'windows-2025' }}
     timeout-minutes: 120
-    defaults:
-      run:
-        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install the engine packages the app ships
-        run: |
-          New-Item -ItemType Directory -Force -Path $env:RUNNER_TEMP\bench | Out-Null
-          Set-Location $env:RUNNER_TEMP\bench
-          npm init -y | Out-Null
-          npm install --no-audit --no-fund @fugood/whisper.node@1.0.22 @fugood/node-whisper-win32-x64@1.0.22 @fugood/node-whisper-win32-x64-vulkan@1.0.22
-      - name: Download the models (the URLs in the app's models.js)
-        run: |
-          Set-Location $env:RUNNER_TEMP\bench
-          curl.exe -fsSL -o ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
-          curl.exe -fsSL -o ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
-          Get-ChildItem *.bin | ForEach-Object { "$($_.Name) $($_.Length)" }
-      - name: Make 10 s of speech, 16 kHz mono (Windows' own voice)
-        run: |
-          Add-Type -AssemblyName System.Speech
-          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-          $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
-          $s.SetOutputToWaveFile("$env:RUNNER_TEMP\bench\speech.wav", $fmt)
-          $s.Speak('The beta found forty two bugs, and Maria will own the fixes. I think we should move the launch to next week. Right, the new launch date is Thursday, March twelfth.')
-          $s.Dispose()
-          (Get-Item "$env:RUNNER_TEMP\bench\speech.wav").Length
+      - name: Engine packages, models and speech
+        run: ./tests/windows/bench/setup-bench.ps1
       - name: Time one pass per setting (10 min limit each)
+        run: ./tests/windows/bench/run-bench.ps1 -Variants default, vulkan -Title 'Shipped builds (@fugood/whisper.node 1.0.22)'
+
+  avx2:
+    runs-on: ${{ inputs.runner || 'windows-2025' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Engine packages, models and speech
+        run: ./tests/windows/bench/setup-bench.ps1
+      - name: Build whisper.node 1.0.22 from source with AVX2, FMA and F16C
         run: |
-          Set-Location $env:RUNNER_TEMP\bench
-          # Next to node_modules: node resolves require() from the script's folder, not the cwd.
-          $script = Join-Path $env:RUNNER_TEMP 'bench\whisper-cpu-bench.js'
-          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'tests\windows\bench\whisper-cpu-bench.js') $script
-          $cpus = [Environment]::ProcessorCount
-          $cpuName = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
-          $rows = @()
-          foreach ($variant in 'default', 'vulkan') {
-            foreach ($model in 'ggml-base.bin', 'ggml-large-v3-turbo-q5_0.bin') {
-              foreach ($threads in @(2, $cpus) | Select-Object -Unique) {
-                $p = Start-Process -FilePath node -ArgumentList "`"$script`"", $model, 'speech.wav', $threads, $variant -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
-                $null = $p.Handle  # keeps ExitCode readable after WaitForExit
-                if (-not $p.WaitForExit(600000)) { $p.Kill($true); $line = "RESULT variant=$variant model=$model threads=$threads pass=>600000ms (killed)" }
-                else {
-                  $line = (Get-Content out.txt | Where-Object { $_ -match '^(RESULT|ERR)' }) -join ' '
-                  if (-not $line) { $line = "ERR variant=$variant model=$model threads=$threads exit=$($p.ExitCode): $((Get-Content err.txt -Tail 4) -join ' | ')" }
-                }
-                Write-Host $line
-                $rows += $line
-              }
-            }
+          $src = Join-Path $env:RUNNER_TEMP 'whisper.node'
+          git clone --depth 1 --branch v1.0.22 --recurse-submodules --shallow-submodules https://github.com/mybigday/whisper.node.git $src
+          if ($LASTEXITCODE) {
+            Write-Host "::warning::no v1.0.22 tag to build; building the default branch instead"
+            Remove-Item -Recurse -Force $src -ErrorAction SilentlyContinue
+            git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/mybigday/whisper.node.git $src
+            if ($LASTEXITCODE) { throw "clone failed ($LASTEXITCODE)" }
           }
-          "### Whisper CPU benchmark ($env:RUNNER_OS, $cpus CPUs: $cpuName)`n" | Add-Content $env:GITHUB_STEP_SUMMARY
-          $rows | ForEach-Object { "- $_" } | Add-Content $env:GITHUB_STEP_SUMMARY
+          Set-Location $src
+          git log -1 --format='whisper.node %h %s'
+          git -C whisper.cpp log -1 --format='whisper.cpp %h %s'
+          # Only the build tools: the optional dependencies are every prebuilt platform package, CUDA included.
+          npm install --no-audit --no-fund --ignore-scripts --omit=optional
+          if ($LASTEXITCODE) { throw "npm install failed ($LASTEXITCODE)" }
+          npx cmake-js compile --CDGGML_NATIVE=OFF --CDGGML_AVX=ON --CDGGML_AVX2=ON --CDGGML_FMA=ON --CDGGML_F16C=ON --CDGGML_BMI2=ON
+          if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
+          $built = Get-ChildItem -Recurse -Path build -Filter index.node | Select-Object -First 1
+          if (-not $built) { throw "no index.node under build\" }
+          "built $($built.FullName) $($built.Length) bytes"
+          # As a variant package, so the benchmark loads it the way the app loads its builds.
+          $pkg = Join-Path $env:RUNNER_TEMP 'bench\node_modules\@fugood\node-whisper-win32-x64-avx2'
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item $built.FullName $pkg
+          '{"name":"@fugood/node-whisper-win32-x64-avx2","version":"1.0.22","main":"index.node"}' | Set-Content (Join-Path $pkg 'package.json')
+      - name: Time one pass per setting (10 min limit each)
+        run: ./tests/windows/bench/run-bench.ps1 -Variants avx2 -Title 'whisper.node 1.0.22 built with AVX2, FMA and F16C'
