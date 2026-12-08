@@ -196,9 +196,9 @@ for t in json.load(open(sys.argv[1]))["turns"]:
     record FAIL "$P starts with the shortcut (Option+M)" "no recording meeting within 25 s${speed_line:+ ($speed_line)}; app showed: ${hud:-nothing}"
     return 0
   fi
-  # Timed by the meeting file's creation (the session writes it as recording starts), since
-  # the UI dumps above take seconds of their own.
-  record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(python3 -c 'import os, sys; print(int(os.stat(sys.argv[1]).st_birthtime * 1000))' "$meeting") - t_start )) ms${hud:+; prompt: $hud}"
+  # Timed by the meeting's own startedAt (when capture began), since the UI dumps above take
+  # seconds of their own and the app rewrites the file on every save.
+  record PASS "$P starts with the shortcut (Option+M)" "$(basename "$meeting") recording after $(( $(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("startedAt") or 0))' "$meeting") - t_start )) ms${hud:+; prompt: $hud}"
 
   # 3. The conversation.
   sleep 2

@@ -179,9 +179,11 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
     }
   }
   if (-not $meeting) { Record FAIL "$P starts with the shortcut (Win+Alt+M)" "no recording meeting within 25 s$(if ($speedLine) { " ($speedLine)" }); app showed: $prompt"; return }
-  # Timed by the meeting file's creation (the session writes it as recording starts), since
-  # the UI dumps above take seconds of their own.
-  Record PASS "$P starts with the shortcut (Win+Alt+M)" "$(Split-Path -Leaf $meeting) recording after $([int]((Get-Item $meeting).CreationTime - $tStart).TotalMilliseconds) ms$(if ($prompt) { "; $prompt" })"
+  # Timed by the meeting's own startedAt (when capture began), since the UI dumps above take
+  # seconds of their own and the app rewrites the file on every save.
+  $startedAt = [long](python -c "import json,sys; print(int(json.load(open(sys.argv[1], encoding='utf-8')).get('startedAt') or 0))" $meeting)
+  $startMs = $startedAt - [DateTimeOffset]::new($tStart).ToUnixTimeMilliseconds()
+  Record PASS "$P starts with the shortcut (Win+Alt+M)" "$(Split-Path -Leaf $meeting) recording after $startMs ms$(if ($prompt) { "; $prompt" })"
 
   # 3. The conversation.
   Start-Sleep -Seconds 2
