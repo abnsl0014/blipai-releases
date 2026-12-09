@@ -45,8 +45,9 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | Update path | `update-from-previous.sh` | Installs the previous release, launches it, and checks that its updater is offered this version. Latest published release only, since the updater never sees drafts. |
 | Install | `install-app.sh` | DMG checksum and Applications shortcut. Version and universal binary. `codesign`, Gatekeeper and the stapled ticket. Mic and Apple Events entitlements and their Info.plist reasons. The `blipai://` scheme. A signed `MacKeyServer`. |
 | Updater files | `verify-release.sh` | `latest-mac.yml` names this version, and the zips it lists are on the release with that size. Downloaded files match its sha512. Each zip holds an app of this version for the right CPU, signed by the same identity as the installed app (what Squirrel.Mac checks before it swaps in an update). Gatekeeper rejecting a zip's app is a warning: updates skip Gatekeeper, but someone opening that zip by hand is blocked. |
-| Permissions | `grant-permissions.sh` | Grants Microphone, Accessibility, Input Monitoring and Automation of System Events, as a person does during onboarding. |
+| Permissions | `grant-permissions.sh` | Grants Microphone, Accessibility, Input Monitoring and Automation of System Events, as a person does during onboarding, and System Audio Recording, which meeting notes ask for the first time a meeting starts (the call's audio is recorded with a Core Audio tap). |
 | The app | `run-app.sh` | See below. |
+| Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 
 `run-app.sh` checks, in order:
@@ -71,10 +72,112 @@ sign-in and dictation are skipped with a warning, and everything else still runs
      fails (the transcription servers are blocked for a moment) becomes a **Missed**
      item whose **Save audio** writes the recording and whose **Retry** transcribes it
    - the dictations are saved to history
-5. **Quit.** The app quits and its key listener exits with it.
-6. **Session ended (0.5.10+).** With the session ended on the server and an expired
+5. **Meeting notes (beta)**, see below.
+6. **Quit.** The app quits and its key listener exits with it.
+7. **Session ended (0.5.10+).** With the session ended on the server and an expired
    token in the app, pressing Fn shows "You're signed out", and **Sign in** starts
    signing in again.
+
+### Meeting notes
+
+`meeting.sh` runs after the dictation checks, signed in. It skips itself on versions without
+meeting notes, and fails at once if the account has no beta access (test builds bake it in
+with the build workflows' `beta_features: meeting_notes`).
+
+1. **Turn on.** Sets the two settings the Meetings tab's Turn On saves (on, consent given),
+   and downloads the two speech models from the URLs the app's Download uses
+   (`ggml-large-v3-turbo-q5_0.bin`, 574 MB, and the Silero VAD) into the app's models
+   folder. Then it relaunches the app, which registers the meeting shortcut.
+2. **Start** with Option+M, the meeting shortcut, within the first 90 s after launch: the
+   app's speed check runs 90 s after launch and is skipped while a meeting is on.
+3. **A scripted meeting** (`tests/meeting-script.json`, about 75 s): "Them" in one voice
+   on the default output, which the app records as the call's audio, and "You" in another
+   voice into BlackHole 2ch, the mic. Alternating turns, one overlap, a 6 s pause, and a
+   reply that repeats the other side's words ("Okay, so we move the launch to next
+   week."). A date, a number and an owner are planted in it.
+4. **Stop** with Option+M; the "Meeting saved" prompt; then the Meetings tab's
+   "Transcribing… about N min left" while there's a backlog and "Writing notes…", until
+   the meeting is done (up to 20 minutes).
+5. **The saved meeting** (`<userData>/meeting-notes/m-….json`, checked by
+   `tests/meeting-check.py`): status done; both channels transcribed; each turn and the
+   whole script present (at least 60 % of each turn's words, 85 % overall: synthetic
+   voices over a digital path lose 2-5 % with Whisper, so a lower figure means a dropped or
+   hidden turn); the planted facts; the repeated-words reply shown as yours, not hidden as
+   an echo; no failed parts or give-up warning, no audio dropped, no silence padded after
+   the start, no clipped samples; the transcriber's timings; the MP3 recording within 3 s
+   of the meeting's length; and the AI notes, with the planted facts.
+   sox sometimes hangs opening a virtual device and plays nothing (about one meeting turn a
+   run, now and then twice running). Each try gets the turn's speech length + 6 s, and a
+   turn that hangs is played up to twice more: with afplay for a "them" turn (it goes to
+   the default output), with sox after a second's pause for a "you" turn. Every try (start,
+   end, exit code) goes to `meeting-turns.tsv`. The check prints, per turn, where it starts
+   in the recording, how long the player took against the speech's length (a stalled
+   virtual device is a warning), the recording's peak level there and the recall, and lists
+   the turns played again. A turn's recall counts only its own lines: each transcript
+   sentence goes to the turn it matches best. Where the tap also hears the You player, the
+   next You turn repeats the end of a Them turn ("…move the launch to next week"), so the
+   whole-transcript count would hide a lost ending. A turn whose own lines lack words found
+   elsewhere is a warning, "each turn's words are in its own lines"; the whole-script check
+   still counts words anywhere. For a turn under 85 % it says whether the recording has sound
+   there (captured but not transcribed: the app), is silent where the player finished on
+   time (the app's capture missed it), or is silent where the player hung (the test). A
+   turn the player hung on every try fails "the test's voice reached the app", a test
+   problem to re-run, and the transcript check leaves it out, saying so. "Parts sent to the
+   transcriber" includes the parts that came back empty (`stats.emptyParts`, from
+   0.5.12-beta.4).
+   While the turns play, the test also records each BlackHole device itself with sox
+   (`meeting-ref-system.wav`, `meeting-ref-mic.wav`; sox gets Microphone access in
+   `grant-permissions.sh`). That says whether the device carried a turn at all, which the
+   app's recording can't: per turn the check prints the share of the window with sound on
+   BlackHole and in the app's recording, and a missing turn is "BlackHole carried nothing"
+   (the runner; it fails "the test's voice reached the app"), "BlackHole carried it but the
+   app's recording has less" (the app's capture) or "captured but not transcribed". It also
+   prints the app's recording and each device as one character a second, so a gap shows at a
+   glance. A device recording shorter than the time it ran lost samples (its later turns sit
+   early), so the check says so and doesn't use it. Nor does it use one for a turn it doesn't
+   reach, or for a turn where it has no sound but the app recorded and transcribed it: that
+   recording is the one that lost samples, and the check warns that its shares are suspect. The meeting JSON's stats, audio, capture and warnings are printed in the job log,
+   since the artifact can't always be downloaded.
+   The workflow's `meeting_playback` input picks how the turns are played. `per-turn` (the
+   default) starts a new player for each turn, as above. `tracks` mixes all the "them" turns
+   into one WAV and all the "you" turns into another, with the same timing, and starts one
+   player per device right after the meeting starts, so no process starts playing sound
+   mid-meeting. Comparing the two on one runner says whether the app's call-audio capture
+   misses sound from apps that start playing after the meeting began. `tracks-noise` is
+   `tracks` with a noise floor about -69 dBFS under everything, so the players never output
+   exact digital silence between turns. On macOS 26 `tracks` lost the same turns in every run
+   while `per-turn` didn't; this tells whether the system-audio tap drops a process that has
+   been playing exact zeros (it does: `tracks-noise` kept every turn on beta.8). In both
+   tracks modes the check also lines the test's own BlackHole recordings up with the tracks,
+   a second of speech at a time ("playback as BlackHole carried it"). A lag that grows means
+   the player was held up; one that shrinks means the recorder lost samples; exact silence
+   where the track has speech is a dropout. That's how the app's tap rebuilds would show up
+   if they disturbed other apps' audio. `per-turn-64ch` is `per-turn` with the other side
+   playing to BlackHole 64ch (installed only for this mode), an output that isn't the
+   default, while the default output stays BlackHole 16ch: a call app set to headphones
+   while the Mac's default stays on the speakers. The test's "system" recording follows the
+   other side to BlackHole 64ch. It tells whether the app's tap hears an app on any output,
+   not only the default one. `per-turn-swap` makes BlackHole 64ch the default output for the
+   meeting and plays the other side to BlackHole 16ch, so it's still off the default output
+   but on a 16-channel device. If an app goes unheard in `per-turn-64ch` but is heard here,
+   the trigger is the 64-channel device, not where the default output is.
+   `per-turn-probe` is `per-turn` after two rounds of 20 player opens on the other side's
+   device, each with a second of silence and a 6 s limit: one before the meeting (no tap) and
+   one with the meeting on before turn 1, while the app's tap reads zeros (a macOS 26 build
+   rebuilds its tap once a second then). The "player hang probe" lines compare how often
+   a player hangs with and without the app's tap (hangs out of 20; p50, p95 and max
+   open-to-exit time), which the turns alone can't show: a hung player outputs nothing, and
+   that by itself makes the app rebuild. For the opens during the meeting, the check lines
+   each one up against the tap's rebuilds, read from the helper's lines on the app's stdout
+   (`[AudioTapManager] …`, also printed in the job log), since the meeting keeps only 40.
+
+The job summary has the timings: meeting length, Stop to transcribed, Stop to notes, passes
+and average ms a pass. The artifact has the meeting JSON (a synthetic voice, nothing
+private) and the app's meeting log lines.
+
+If the runner's system-audio tap also hears what the test plays into the virtual mic,
+"your side is transcribed" and "the repeated-words reply" are warnings that say so, not
+failures: a real mic isn't played through the computer.
 
 Not covered, because a runner has no such hardware: the first dictation after the Mac
 wakes from sleep, and real Bluetooth or USB microphones connecting or disconnecting.

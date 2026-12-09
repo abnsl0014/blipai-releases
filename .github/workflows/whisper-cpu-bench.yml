@@ -1,0 +1,113 @@
+# How fast is the meeting transcriber on a PC without a GPU? Times one Whisper pass on GitHub's
+# Windows runners with the meeting model (turbo q5) and the small base model, at 2 threads (what
+# the app uses on a 4-core PC) and at all threads. Nothing is uploaded except the timings.
+#
+# shipped: the engine packages Blip ships (@fugood/whisper.node 1.0.22), in its CPU build and its
+#   Vulkan build (which falls back to its own CPU code without a GPU). Their win32-x64 builds use
+#   SSE2 only (no AVX2/FMA/F16C kernels), unlike the darwin-x64 build of the same version.
+# build: whisper.node built from source with AVX, AVX2, FMA, F16C and BMI2 turned on, and again
+#   with them off as the control, to see what a CPU build that uses them would give Blip on the
+#   same runner and audio. Runs 47986357932 and 47987626122 (1.2.0-rc.3 with AVX2): about 9x
+#   faster for turbo q5 and 12x for base than the shipped build.
+#
+# Run by hand (Run workflow, once this file is on the default branch) to time both. A push that
+# changes the benchmark also runs it, since a branch's workflow can't be started by hand: a push
+# times the source builds only (the shipped builds' numbers don't change; see run 47982155591).
+name: Whisper CPU benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        options: [windows-2025, windows-2022]
+        default: windows-2025
+  push:
+    paths:
+      - .github/workflows/whisper-cpu-bench.yml
+      - tests/windows/bench/**
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  shipped:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ inputs.runner || 'windows-2025' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Engine packages, models and speech
+        run: ./tests/windows/bench/setup-bench.ps1
+      - name: Time one pass per setting (10 min limit each)
+        run: ./tests/windows/bench/run-bench.ps1 -Variants default, vulkan -Title 'Shipped builds (@fugood/whisper.node 1.0.22)'
+
+  # whisper.node built from source twice, with AVX2 and without (the control), so the difference
+  # is only the instruction set: 1.0.22 (the version the app ships) if it's tagged, else the
+  # default branch. Run 47987626122 built the default branch (1.2.0-rc.3).
+  build:
+    name: built ${{ matrix.variant }}
+    runs-on: ${{ inputs.runner || 'windows-2025' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: avx2
+            cmake: --CDGGML_NATIVE=OFF --CDGGML_AVX=ON --CDGGML_AVX2=ON --CDGGML_FMA=ON --CDGGML_F16C=ON --CDGGML_BMI2=ON
+            models: ggml-base.bin, ggml-small-q5_1.bin, ggml-large-v3-turbo-q5_0.bin
+            wavs: speech.wav, speech-28s.wav
+            threads: 2, 4
+          - variant: sse2
+            cmake: --CDGGML_NATIVE=OFF --CDGGML_AVX=OFF --CDGGML_AVX2=OFF --CDGGML_FMA=OFF --CDGGML_F16C=OFF --CDGGML_BMI2=OFF
+            models: ggml-base.bin, ggml-large-v3-turbo-q5_0.bin
+            wavs: speech.wav
+            threads: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Engine packages, models and speech
+        run: ./tests/windows/bench/setup-bench.ps1 -Models ('${{ matrix.models }}' -split ',\s*')
+      - name: Build whisper.node from source (${{ matrix.variant }})
+        run: |
+          $repo = 'https://github.com/mybigday/whisper.node.git'
+          $tags = git ls-remote --tags $repo | ForEach-Object { ($_ -split "`t")[1] -replace '^refs/tags/', '' -replace '\^\{\}$', '' } | Sort-Object -Unique
+          Write-Host "tags: $($tags -join ', ')"
+          # The version the app ships if it's tagged (tags have no "v"), else the default branch.
+          $ref = @('1.0.22', 'v1.0.22') | Where-Object { $tags -contains $_ } | Select-Object -First 1
+          $src = Join-Path $env:RUNNER_TEMP 'whisper.node'
+          if ($ref) { git clone --depth 1 --branch $ref --recurse-submodules --shallow-submodules $repo $src }
+          else {
+            Write-Host "::warning::no 1.0.22 tag; building the default branch"
+            git clone --depth 1 --recurse-submodules --shallow-submodules $repo $src
+          }
+          if ($LASTEXITCODE) { throw "clone failed ($LASTEXITCODE)" }
+          Set-Location $src
+          git log -1 --format='whisper.node %h %s'
+          npm install --no-audit --no-fund --ignore-scripts --omit=optional
+          if ($LASTEXITCODE) { throw "npm install failed ($LASTEXITCODE)" }
+          npx cmake-js compile ${{ matrix.cmake }}
+          if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
+          $built = Get-ChildItem -Recurse -Path build -Filter index.node | Select-Object -First 1
+          if (-not $built) { throw "no index.node under build" }
+          "built $($built.FullName) $($built.Length) bytes"
+          # As a variant package, so the benchmark loads it the way the app loads its builds.
+          $pkg = Join-Path $env:RUNNER_TEMP 'bench\node_modules\@fugood\node-whisper-win32-x64-${{ matrix.variant }}'
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item $built.FullName $pkg
+          '{"name":"@fugood/node-whisper-win32-x64-${{ matrix.variant }}","version":"0.0.0","main":"index.node"}' | Set-Content (Join-Path $pkg 'package.json')
+      - name: Time one pass per setting (10 min limit each)
+        run: >-
+          ./tests/windows/bench/run-bench.ps1 -Variants ${{ matrix.variant }}
+          -Title 'whisper.node built from source, ${{ matrix.variant }}'
+          -Models ('${{ matrix.models }}' -split ',\s*') -Wavs ('${{ matrix.wavs }}' -split ',\s*')
+          -Threads ('${{ matrix.threads }}' -split ',\s*')
