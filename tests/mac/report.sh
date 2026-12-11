@@ -15,8 +15,9 @@ redact() {
 
 log=$(app_log)
 [ -n "$log" ] && redact < "$log" > "$OUT/main.log"
-# Signed-in window text (ui-*.txt) and the results file can show the account too.
-for f in "$OUT"/*.log "$OUT"/*.txt "$OUT"/*.tsv; do
+# Signed-in window text (ui-*.txt), the results file and saved app files (meeting-*.json)
+# can show the account too.
+for f in "$OUT"/*.log "$OUT"/*.txt "$OUT"/*.tsv "$OUT"/*.json; do
   [ -f "$f" ] && { redact < "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
 done
 

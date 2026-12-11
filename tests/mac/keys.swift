@@ -31,7 +31,7 @@ let modifiers: [String: (code: CGKeyCode, flag: CGEventFlags)] = [
 ]
 let keys: [String: CGKeyCode] = [
   "space": 49, "escape": 53, "return": 36, "tab": 48, "delete": 51,
-  "a": 0, "c": 8, "n": 45, "v": 9, "w": 13,
+  "a": 0, "c": 8, "m": 46, "n": 45, "v": 9, "w": 13,
 ]
 
 // Flags held by this invocation. A separate `keys up fn` starts from none, which

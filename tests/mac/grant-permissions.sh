@@ -2,7 +2,8 @@
 # Grants the app the macOS privacy permissions a person grants in System Settings
 # during onboarding: Microphone, Accessibility, Input Monitoring (for the Fn key
 # listener) and Automation of System Events (for the paste keystroke and the
-# frontmost-app lookup). A person clicks Allow; the runner writes the same rows into
+# frontmost-app lookup), plus System Audio Recording, which meeting notes ask for.
+# A person clicks Allow; the runner writes the same rows into
 # the TCC databases, which GitHub's Mac images allow because SIP is off there. This
 # is the one step that differs from a real install; everything after it is the app's
 # own behavior.
@@ -30,6 +31,23 @@ for service in kTCCServiceMicrophone kTCCServiceAccessibility kTCCServiceListenE
 done
 grant "$user_db" kTCCServiceMicrophone "$BUNDLE_ID" 0 || failed+=("user kTCCServiceMicrophone")
 grant "$user_db" kTCCServiceAppleEvents "$BUNDLE_ID" 0 com.apple.systemevents || failed+=("user kTCCServiceAppleEvents")
+# System Audio Recording (macOS 14.4+): meeting notes record the call's audio with a Core
+# Audio process tap, which macOS asks about the first time ("allow … to record system
+# audio"). The tap runs in the app's bundled helper (Contents/Resources/bin/macos-audio-tap),
+# which macOS attributes to the app; it's granted by path too in case it isn't.
+for db in "$user_db" "$system_db"; do
+  grant "$db" kTCCServiceAudioCapture "$BUNDLE_ID" 0 || failed+=("kTCCServiceAudioCapture in $(basename "$(dirname "$(dirname "$db")")")")
+done
+[ -x "$APP/Contents/Resources/bin/macos-audio-tap" ] && \
+  grant "$user_db" kTCCServiceAudioCapture "$APP/Contents/Resources/bin/macos-audio-tap" 1 || true
+# The meeting test records BlackHole's inputs with sox as a reference of what each virtual
+# device carried; without Microphone access macOS hands it silence. Granted by path (the
+# Homebrew link and the binary it points to), best effort: no grant just means no reference.
+if sox_bin=$(command -v sox); then
+  for p in "$sox_bin" "$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$sox_bin")"; do
+    grant "$user_db" kTCCServiceMicrophone "$p" 1 || true
+  done
+fi
 # MacKeyServer is a separate signed binary the app spawns; grant it by path as well,
 # in case macOS attributes its event tap to itself rather than to the app.
 if [ -n "${KEY_SERVER:-}" ]; then
@@ -51,8 +69,8 @@ killall tccd 2>/dev/null || true
 cat "$OUT/tcc-grants.txt"
 
 if [ ${#failed[@]} -eq 0 ]; then
-  record PASS "Grant Microphone, Accessibility, Input Monitoring, Automation" "$(grep -c '|2' "$OUT/tcc-grants.txt") rows"
+  record PASS "Grant Microphone, Accessibility, Input Monitoring, Automation, System Audio Recording" "$(grep -c '|2' "$OUT/tcc-grants.txt") rows"
 else
-  record FAIL "Grant Microphone, Accessibility, Input Monitoring, Automation" "could not write: ${failed[*]}"
+  record FAIL "Grant Microphone, Accessibility, Input Monitoring, Automation, System Audio Recording" "could not write: ${failed[*]}"
 fi
 exit 0

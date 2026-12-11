@@ -1,0 +1,19 @@
+{
+  "about": "The two-person conversation the meeting check plays (tests/mac/meeting.sh, tests/windows/meeting.ps1). 'them' plays on the default output (the app records it as call audio), 'you' into the virtual mic. 'overlap_with_next': the next turn starts this many seconds before this one ends. 'pause_after': seconds of silence after the turn. Planted facts: a date, a number and an owner; their patterns are matched against the transcript and the notes.",
+  "turns": [
+    {"who": "them", "text": "Hi, thanks for joining. Let's go over the launch plan for the Orion project."},
+    {"who": "you",  "text": "Sure. Where do we stand on the beta testing?"},
+    {"who": "them", "text": "The beta found forty two bugs, and Maria will own the fixes. I think we should move the launch to next week."},
+    {"who": "you",  "text": "Okay, so we move the launch to next week."},
+    {"who": "you",  "text": "And the marketing budget stays the same as last quarter.", "overlap_with_next": 1.5},
+    {"who": "them", "text": "Right, the new launch date is Thursday, March twelfth.", "pause_after": 6},
+    {"who": "you",  "text": "Great. Maria will send the release notes to the whole team by Monday."},
+    {"who": "them", "text": "Perfect. Let's meet again on Thursday morning to check the bug count."}
+  ],
+  "reuse_reply": "Okay, so we move the launch to next week.",
+  "facts": [
+    {"name": "date (March 12)", "pattern": "march\\s*(12|twelfth)"},
+    {"name": "number (42 bugs)", "pattern": "\\b(42|forty[- ]two)\\b"},
+    {"name": "owner (Maria)", "pattern": "\\bmaria\\b"}
+  ]
+}
