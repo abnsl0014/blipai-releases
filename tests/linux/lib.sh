@@ -45,6 +45,33 @@ wait_until() {  # wait_until SECONDS command...  → 0 as soon as the command su
 }
 
 with_timeout() { local s="$1"; shift; timeout --kill-after=5 "$s" "$@"; }
+now_ms() { date +%s%3N; }
+
+# Tokens and email addresses out of anything public: the uploaded logs (report.sh) and what
+# goes to the job log while the test runs (meeting.sh). This repo and its runs are public.
+redact() {
+  sed -E \
+    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
+    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
+    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
+}
+
+# version_at_least VERSION MIN: VERSION's major.minor.patch is MIN's or later. Only the numbers
+# count, so a prerelease counts as its release (0.5.12-rc.1, -beta.2, -meetings.1 ≥ 0.5.12), unlike
+# semver: a release's test drafts have its features. selfcheck.sh tests it.
+version_at_least() {
+  local a b i x y
+  IFS=. read -r -a a <<< "$(sed -E 's/^v//; s/[^0-9.].*$//' <<< "$1")"
+  IFS=. read -r -a b <<< "$(sed -E 's/^v//; s/[^0-9.].*$//' <<< "$2")"
+  [ "${#a[@]}" -gt 0 ] || return 1
+  for i in 0 1 2; do
+    x=$((10#${a[$i]:-0})); y=$((10#${b[$i]:-0}))
+    [ "$x" -gt "$y" ] && return 0
+    [ "$x" -lt "$y" ] && return 1
+  done
+  return 0
+}
 
 retry() {  # retry COMMAND...: up to 4 tries, 10/20/30 s apart, for network blips
   local try
@@ -55,7 +82,9 @@ retry() {  # retry COMMAND...: up to 4 tries, 10/20/30 s apart, for network blip
   return 1
 }
 
-distro() { . /etc/os-release; echo "${PRETTY_NAME:-$ID}"; }
+# In a subshell: os-release defines VERSION (e.g. "12 (bookworm)"), which would overwrite the
+# release version every script uses (and is exported to them). Arch's has none.
+distro() { ( . /etc/os-release; echo "${PRETTY_NAME:-$ID}" ); }
 
 screenshot() {  # screenshot NAME → $OUT/screens/NN-NAME.png (private once signed in)
   local dir="$OUT/screens" n
@@ -165,8 +194,9 @@ EOF
   done
   echo "$dir"
 }
-launch_app() {  # launch_app [ARGS...]
+launch_app() {  # launch_app [ARGS...]; LAUNCH_ENV=NAME=VALUE launch_app: with one more variable
   local cmd=("$APPIMAGE_PATH" --force-renderer-accessibility ${APP_EXTRA_ARGS:-} "$@") shim
+  [ -n "${LAUNCH_ENV:-}" ] && cmd=(env "$LAUNCH_ENV" "${cmd[@]}")
   if [ -n "$DESKTOP" ]; then shim=$(paste_tool_shims); cmd=(env "PATH=$shim:$PATH" "${cmd[@]}")
   elif [ "$SESSION" = wayland ]; then shim=$(wtype_shim); [ -n "$shim" ] && cmd=(env "PATH=$shim:$PATH" "${cmd[@]}"); fi
   if [ "$SESSION" = wayland ] && ! id -nG | grep -qw input; then

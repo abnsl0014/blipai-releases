@@ -8,6 +8,10 @@
 # and Arch run in containers on an Ubuntu runner, with its /dev (FUSE, input devices).
 # X11 runs Openbox and Wayland runs Sway; GNOME and KDE Plasma (Wayland) have jobs of their own.
 #
+# Four jobs (meeting: true below) also record a scripted two-person meeting with meeting
+# notes (0.5.12 and later, prereleases included): tests/linux/meeting.sh, checked by
+# tests/meeting-check.py as on the Mac and Windows.
+#
 # Runs when a release is published, by hand (Run workflow, optional tag; drafts work),
 # and when the test itself changes (a "Test-tag: v0.5.10" line in the commit message
 # picks the tag). Free on this public repo. Sign-in and dictation need the
@@ -26,6 +30,7 @@ on:
   push:
     paths:
       - "tests/linux/**"
+      - "tests/meeting-*"
       - ".github/workflows/linux-release-test.yml"
 
 permissions:
@@ -41,10 +46,11 @@ concurrency:
 jobs:
   # The test's voice: the phrases in tests/linux/phrases.txt, spoken by macOS's `say` (the
   # voice the Mac test uses) and saved as WAV files the Linux jobs play into their
-  # virtual microphone.
+  # virtual microphone. Also the meeting's turns (tests/meeting-script.json), in the Mac
+  # meeting test's voices: Samantha for the other side of the call, Daniel for you.
   voice:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Render the phrases
@@ -58,6 +64,33 @@ jobs:
             rm "speech/$name.aiff"
           done < tests/linux/phrases.txt
           ls -la speech
+      - name: Render the meeting's turns
+        run: |
+          # meeting-<first 12 of the text's sha1>.wav, as tests/linux/meeting.sh looks them up.
+          # `say` now and then writes an empty file on a fresh runner: try again then. Never
+          # fails the job (every Linux job needs it): a missing turn is voiced by espeak-ng there.
+          them=Samantha; you=Daniel
+          say -v "$them" -o speech/check.aiff test < /dev/null || them=""
+          say -v "$you" -o speech/check.aiff test < /dev/null || you=""
+          rm -f speech/check.aiff
+          python3 -c '
+          import json
+          for t in json.load(open("tests/meeting-script.json"))["turns"]:
+              print(t["who"] + "\t" + t["text"])
+          ' | while IFS=$'\t' read -r who text; do
+            name=meeting-$(printf '%s' "$text" | shasum | cut -c1-12)
+            voice=$you; [ "$who" = them ] && voice=$them
+            for try in 1 2 3; do
+              say ${voice:+-v "$voice"} -o "speech/$name.aiff" "$text" < /dev/null \
+                && afconvert -f WAVE -d LEI16@22050 "speech/$name.aiff" "speech/$name.wav" \
+                && [ "$(stat -f %z "speech/$name.wav")" -gt 22050 ] && break
+              echo "::warning::say/afconvert gave no speech for a meeting turn (try $try)"
+              rm -f "speech/$name.wav"
+              sleep 2
+            done
+            rm -f "speech/$name.aiff"
+          done
+          ls -la speech/meeting-* || echo "::warning::no meeting turns rendered"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-test-speech
@@ -72,9 +105,12 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: ubuntu-24.04-x11,     runner: ubuntu-24.04, image: "",                session: x11 }
-          - { name: ubuntu-24.04-wayland, runner: ubuntu-24.04, image: "",                session: wayland }
-          - { name: ubuntu-22.04-x11,     runner: ubuntu-22.04, image: "",                session: x11 }
+          # meeting: true runs the meeting notes stage too (tests/linux/meeting.sh): X11 and Sway on
+          # Ubuntu 24.04, X11 on 22.04, and GNOME on Fedora: both session types, both shortcut
+          # paths (an X11 grab, and /dev/input on Wayland), a glibc two years older, and a desktop.
+          - { name: ubuntu-24.04-x11,     runner: ubuntu-24.04, image: "",                session: x11,     meeting: true }
+          - { name: ubuntu-24.04-wayland, runner: ubuntu-24.04, image: "",                session: wayland, meeting: true }
+          - { name: ubuntu-22.04-x11,     runner: ubuntu-22.04, image: "",                session: x11,     meeting: true }
           - { name: ubuntu-22.04-wayland, runner: ubuntu-22.04, image: "",                session: wayland }
           - { name: debian-13-x11,        runner: ubuntu-24.04, image: "debian:trixie",   session: x11 }
           - { name: debian-13-wayland,    runner: ubuntu-24.04, image: "debian:trixie",   session: wayland }
@@ -88,19 +124,25 @@ jobs:
           # (Fedora KDE, Kubuntu), each on Wayland, headless. Text goes in through the desktop's
           # RemoteDesktop portal, after the onboarding's paste permission (tests/linux/README.md).
           - { name: ubuntu-24.04-gnome,   runner: ubuntu-24.04, image: "",                session: wayland, desktop: gnome }
-          - { name: fedora-42-gnome,      runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: gnome }
+          - { name: fedora-42-gnome,      runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: gnome, meeting: true }
           - { name: fedora-42-kde,        runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: kde }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75   # up to 30 of them waiting for a tag that's still building (select-release.sh)
+    # Up to 30 of them waiting for a tag that's still building (select-release.sh); the meeting
+    # stage adds up to ~40 (model download, the meeting, its transcript and notes on the CPU).
+    timeout-minutes: ${{ matrix.meeting && 120 || 75 }}
     env:
       GH_TOKEN: ${{ github.token }}
       SESSION: ${{ matrix.session }}
       IMAGE: ${{ matrix.image }}
       DESKTOP: ${{ matrix.desktop || '' }}   # gnome or kde; empty: Openbox (X11) or Sway (Wayland)
+      MEETING: ${{ matrix.meeting && '1' || '' }}   # 1: run the meeting notes stage (meeting.sh)
       # OUT ($RUNNER_TEMP/blip-test) and SPEECH_DIR ($RUNNER_TEMP/speech) default in lib.sh:
       # the runner context isn't available at the job level.
     steps:
       - uses: actions/checkout@v4
+
+      - name: Self-check the test's helpers
+        run: bash tests/linux/selfcheck.sh
 
       - uses: actions/download-artifact@v4
         with:
@@ -117,7 +159,7 @@ jobs:
         run: bash tests/linux/verify-release.sh
 
       - name: Install, launch, sign in, dictate, quit
-        timeout-minutes: 30
+        timeout-minutes: ${{ matrix.meeting && 70 || 30 }}
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}

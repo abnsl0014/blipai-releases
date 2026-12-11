@@ -25,6 +25,7 @@ KEYS = {
     "ctrl": e.KEY_LEFTCTRL, "super": e.KEY_LEFTMETA, "win": e.KEY_LEFTMETA, "shift": e.KEY_LEFTSHIFT,
     "alt": e.KEY_LEFTALT, "space": e.KEY_SPACE, "escape": e.KEY_ESC, "return": e.KEY_ENTER,
     "z": e.KEY_Z, "v": e.KEY_V, "a": e.KEY_A, "tab": e.KEY_TAB,
+    "m": e.KEY_M,   # the meeting notes shortcut, Super+Alt+M (meeting.sh)
 }
 
 

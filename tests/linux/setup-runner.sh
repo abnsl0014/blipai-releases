@@ -8,6 +8,7 @@
 # printed there, and the `input` group for the user who runs the app.
 #   TEST_USER: the user who runs the app (default: the user who ran sudo)
 #   DESKTOP:   gnome or kde for those jobs: also installs that desktop (headless) and its portal
+#   MEETING:   1 for the jobs that run the meeting stage: also installs ffmpeg, best effort
 set -uo pipefail
 . /etc/os-release
 TEST_USER="${TEST_USER:-${SUDO_USER:-$(id -un)}}"
@@ -71,6 +72,16 @@ if [ "$status" -eq 0 ] && [ -n "${DESKTOP:-}" ]; then
   status=$?
   # Mutter and KWin start Xwayland on a socket here; a container has no such folder.
   mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+fi
+# Meeting jobs: ffmpeg, which tests/meeting-check.py uses to read the saved meeting's MP3 (its
+# length and each turn's sound; macOS has afconvert). Fedora's is ffmpeg-free (MP3 included).
+# Best effort: without it those checks say they couldn't read the recording, and the rest run.
+if [ "$status" -eq 0 ] && [ "${MEETING:-}" = 1 ]; then
+  case "${ID}:${ID_LIKE:-}" in
+    ubuntu:*|debian:*|*:*debian*) apt-get install -y -qq --no-install-recommends ffmpeg >> "$log" 2>&1 ;;
+    fedora:*) dnf install -y --setopt=install_weak_deps=False ffmpeg-free >> "$log" 2>&1 ;;
+    *) pacman -S --noconfirm --needed ffmpeg >> "$log" 2>&1 ;;
+  esac || echo "ffmpeg: not installed (see $log); the meeting check can't read the recording" >> "$log"
 fi
 tail -n 5 "$log"
 [ "$status" -eq 0 ] || { echo "::error title=Install the test's packages::exit $status (see $log)"; exit 1; }

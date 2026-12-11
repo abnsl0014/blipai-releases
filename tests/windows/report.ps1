@@ -12,7 +12,7 @@ function Redact([string]$s) {
 
 $log = App-Log
 if ($log) { Copy-Item $log (Join-Path $OUT 'main.log') -Force }
-Get-ChildItem $OUT -File -Include *.log, *.txt, *.tsv -Recurse | ForEach-Object {
+Get-ChildItem $OUT -File -Include *.log, *.txt, *.tsv, *.json -Recurse | ForEach-Object {
   $c = Get-Content -Raw $_.FullName
   if ($null -ne $c) { Set-Content -Path $_.FullName -Value (Redact $c) -NoNewline }
 }

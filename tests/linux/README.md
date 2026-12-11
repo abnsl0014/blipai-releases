@@ -30,11 +30,14 @@ two secrets, `BLIP_TEST_EMAIL` and `BLIP_TEST_PASSWORD` (see [the Mac README](..
 Screenshots taken after sign-in stay on the runner, and emails and tokens are removed from the
 uploaded logs.
 
+Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes](#meeting-notes).
+
 ## What it checks
 
 | Step | Script | Checks |
 |---|---|---|
-| The voice | workflow `voice` job | macOS's `say` speaks `phrases.txt` into WAV files (the Mac test's voice). |
+| The voice | workflow `voice` job | macOS's `say` speaks `phrases.txt` into WAV files (the Mac test's voice), and the meeting's turns (`../meeting-script.json`) as `meeting-<sha1>.wav` in the Mac meeting test's voices. |
+| Self-check | `selfcheck.sh` | The test's own helpers, before anything runs: `version_at_least`, which gates the meeting stage. |
 | Release files | `select-release.sh` | Downloads `Blip-AI-<version>.AppImage` (what `/download/linux` points to) and `latest-linux.yml`. |
 | Updater files | `verify-release.sh` | `latest-linux.yml` names this version; the AppImage has the size and sha512 it gives; it's an x86_64 executable. |
 | Runner setup | `setup-runner.sh`, `session.sh` | The display (X11: Xvfb + Openbox; Wayland: headless Sway with XWayland, the guide's wlroots path), PulseAudio with a virtual mic, the accessibility bus, the test's text box, and the guide's Wayland step: the user joins the `input` group. |
@@ -57,10 +60,74 @@ uploaded logs.
 4. **Dictation into the text box:** push-to-talk (hold Ctrl+Super), hands-free
    (Ctrl+Super+Space), filler words, Esc, Paste last transcript (Shift+Alt+Z), a failed
    transcription kept as a Missed item with Save audio and Retry, and history.
+   Then, on the meeting jobs, **meeting notes** (`meeting.sh`, below).
 5. **Session ended** while the app runs: the "You're signed out" notice where the build has it,
    otherwise what the overlay shows.
 6. **Quit** (SIGTERM, as at logout): the app, its key listener and its AppImage mount go away,
    and relaunching with the ended session asks to sign in.
+
+## Meeting notes
+
+`meeting.sh` (sourced by `run-app.sh` after the dictation checks) tests the meeting notes beta
+end to end, as `tests/mac/meeting.sh` and `tests/windows/meeting.ps1` do on the other platforms.
+It runs on four jobs, the ones whose matrix entry has `meeting: true` (`MEETING=1`):
+
+| Job | Why |
+|---|---|
+| `ubuntu-24.04-x11` | X11: the shortcut through the app's X11 key grab and its key listener |
+| `ubuntu-24.04-wayland` | Sway: the shortcut only through the app's `/dev/input` reader (Electron's global shortcuts see no keys on a headless wlroots desktop) |
+| `ubuntu-22.04-x11` | An older glibc and PulseAudio, for the AppImage's own whisper.cpp engines |
+| `fedora-42-gnome` | GNOME on Wayland, in a container: a desktop with its own Super shortcuts |
+
+Elsewhere it records one INFO line and does nothing. It skips builds older than 0.5.12, comparing
+only the numbers, so 0.5.12's prereleases (`0.5.12-rc.1`, `-beta.N`) count as 0.5.12
+(`version_at_least` in `lib.sh`, tested by `selfcheck.sh`), and fails a 0.5.12 build whose
+`app.asar` has no `meeting-notes` folder.
+
+1. **Turn on.** Sets `meetingNotes.enabled` and `consentAt` in the app's settings, as the Meetings
+   tab's Turn On does (its consent dialog is a GTK message box AT-SPI can't press), and relaunches.
+   If neither the test account nor the build is in the beta, it relaunches with the app's own
+   `BLIP_BETA_FEATURES=meeting_notes` and says so.
+2. **The model.** Presses Super+Alt+M before the model is there, as someone who just turned it on
+   does: the app says "Getting meeting notes ready" and downloads the model its Automatic setting
+   picks (Small q5 with AVX2 and 6+ CPUs, else Base q5; a 4-vCPU runner gets Base) and the Silero
+   VAD. Then it waits for the app's speed check. Up to 10 minutes for the download and 3 for the
+   speed check.
+3. **The meeting.** Super+Alt+M starts it (a new meeting file says `recording` within 25 s; one more
+   press if not). The turns of `../meeting-script.json` play as in the Mac test: "Them" on the
+   default output, which the app records as the call's audio (`parec` on its monitor), and "You"
+   into the virtual mic's sink. A silent stream is held on the default output for the whole
+   meeting, as a call app holds one: the app's call-audio capture follows whichever output has a
+   stream when the default has none, so without it every "You" turn would have pulled the capture
+   onto the mic's sink.
+4. **Stop and follow.** Super+Alt+M stops it (not recording within 10 s), then the test follows the
+   meeting to `done` (transcript, then AI notes), up to 25 minutes, as on Windows. It reads the
+   "Meeting saved" prompt and the Meetings tab's "Finishing the transcript…" and "Writing notes…"
+   along the way, and checks that the app transcribed on the AppImage's CPU engine for this
+   processor (`whisper-engines/linux-x64-avx2` on a runner).
+5. **Check.** `../meeting-check.py --platform linux` checks the saved meeting with the same bars as
+   the Mac and Windows: Them's words at least 70% on the call channel, You's at least 70% on the mic
+   channel, 85% of the whole script and 60% of every turn, the planted date, number and owner in the
+   transcript and the notes, the reply that repeats the other side's words shown (70%), and a
+   recording within 3 s of the time between the start and stop keys. ffmpeg (installed on these jobs)
+   reads the recording. Diagnostics the Linux build doesn't record (`stats.stt`, `audioDroppedMs`,
+   `stats.audio`) are INFO, not failures.
+
+Which expectations apply comes from how PulseAudio is wired, read with `pactl` rather than assumed:
+the mic is a remap of the "voice" sink's monitor and the call audio is the "speakers" monitor, so
+the mic doesn't hear the call. That is the Mac's case (each side on its own channel, and a reply
+that repeats the other side must not be hidden as an echo), not Windows', where one virtual cable
+is both and the mic's copies of the call must be marked as echoes. If `session.sh` ever routes the
+default output into the mic, the check switches with it (`--mic-hears-call`).
+
+The job summary gets a "Meeting notes timings" table: the model, engine and speed check, start to
+stop, stop to transcript and stop to notes. The job log has the app's meeting lines, the
+transcript (the test's scripted voices), the meeting's counters, and whisper.cpp's and `parec`'s
+errors, all redacted. The artifact has the meeting's JSON and MP3, `meeting-turns.tsv` (when
+each turn played) and the UI text read along the way.
+
+Every run's meeting counts toward the test account's plan: at its limit the app discards the
+meeting, and the test fails with "the test account has meetings left".
 
 ## GNOME and KDE
 
@@ -110,4 +177,10 @@ What stands in for a person there:
   does), so the clipboard fallback's notice isn't seen on KDE. X11 runs with Openbox.
 - Containers share the Ubuntu runner's kernel, so kernel-level differences between distros aren't
   covered; the distro's own libraries, FUSE, packages and desktop tools are.
-- No sleep and wake, real microphones or Bluetooth; one synthetic voice.
+- No sleep and wake, real microphones or Bluetooth; one synthetic voice for dictation, two for
+  the meeting.
+- Meeting notes: every job runs the PulseAudio daemon, so the app records call audio with `parec`
+  on PulseAudio; its PipeWire paths (`pipewire-pulse`, `pw-record`) aren't covered. No GPU, so only
+  the CPU engines; on a 4-vCPU runner Automatic picks Base, so Small and Large Turbo aren't
+  transcribed with. The Meetings tab is read, not clicked (its sidebar item isn't an AT-SPI
+  button): the app opens it itself when the shortcut is pressed before the model is there.

@@ -21,6 +21,7 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | Updater files | `verify-release.ps1` | `latest.yml` names this version; its files are on the release with that size and sha512; the blockmap for differential updates is there. An unsigned installer is a warning. |
 | Update path and install | `install-app.ps1` | On the latest published release: installs the previous one, launches it, and checks that its updater is offered this version. Then installs this release with `/S` (per user, no admin), and checks the version, signature, Installed apps entry, Start menu and desktop shortcuts and `WinKeyServer.exe`. A failed installer is retried once; each failure is a warning with the crash Windows logged. |
 | The app | `run-app.ps1` | See below. |
+| Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.ps1` | The job summary; fails the job if any check failed. |
 
 `run-app.ps1` checks, in order:
@@ -36,6 +37,33 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 4. **Session ended (0.5.10+).** With the session ended on the server and an expired token
    in the app, the shortcut shows "You're signed out", and **Sign in** starts signing in.
 5. **Quit**, the key listener exits, and relaunching with the ended session shows sign-in.
+
+The **App version** check compares the exe's file version with the release. A Windows file
+version holds only numbers, so for a pre-release tag (`v0.5.12-beta.1`) it compares the
+numeric part (0.5.12), and checks the full version in the app's own `package.json` inside
+`app.asar` and on the Installed apps entry.
+
+### Meeting notes
+
+`meeting.ps1` runs after the dictation checks; it is the Windows half of the Mac test's
+meeting check (see [the Mac README](../mac/README.md#meeting-notes) for the steps and the
+limits), with Win+Alt+M as the shortcut, a 25-minute wait for done, and two differences
+that come from the runner:
+
+- **One cable for both channels.** Everything plays on CABLE Input, which the app records
+  as the call's audio (loopback) and which also comes back on the mic. So the mic lines
+  are copies of the call audio, and the check is that the app marks them as echoes and
+  shows each line once, rather than "your side is transcribed".
+- **No GPU.** The transcriber's Vulkan build loads in about a second on the runner, but
+  its passes hang. On v0.5.12-beta.1 every pass hit the 180 s timeout and the meeting
+  gave up after four, still on Vulkan, which is what the app's fallback to the CPU build
+  has to handle (the case of customers on PCs without a usable GPU). The timings show what
+  the fallback costs.
+
+**Run workflow** also takes `meeting_env`: one `BLIP_NAME=value` the app gets for the
+meeting check, e.g. `BLIP_WHISPER_VARIANT=default` to run the transcriber on the CPU build
+from the start and time it. The app's meeting log lines are printed in the job log
+(redacted), as well as saved in the artifact.
 
 For the overlay's buttons (Open Settings, Sign in) it also checks that a real mouse
 click works, separately from what the button does: the test clicks twice with the mouse,
@@ -71,3 +99,24 @@ reason rather than failed one by one.
   and USB mics, and speaker or mic changes aren't covered (the Mac test covers device
   changes).
 - The installer and app are tested as published: unsigned builds are reported as warnings.
+
+## Whisper CPU benchmark
+
+`.github/workflows/whisper-cpu-bench.yml` times one transcription pass of speech on a
+runner's CPU, with the base and turbo-q5 models, at 2 threads and at all threads, killing a pass
+after 10 minutes. It answers how slow meeting transcription is on a PC with no usable GPU.
+`bench/setup-bench.ps1` installs the engine packages, downloads the models, makes the speech and
+logs what the CPU supports; `bench/run-bench.ps1` runs `bench/whisper-cpu-bench.js` once per
+setting. Results are in the job log and summary.
+
+- **shipped**: the engine packages the app ships (`@fugood/whisper.node` 1.0.22), its CPU and
+  Vulkan builds. Their win32-x64 builds use SSE2 only, with no AVX2, FMA or F16C kernels, and on
+  a 4-CPU runner take about 30x the audio's length for turbo q5 and 2x for base (run 47982155591).
+- **build**: whisper.node built from source (its default branch; 1.0.22 has no tag) twice, with
+  AVX, AVX2, FMA, F16C and BMI2 turned on and with them off as the control, each loaded as a
+  variant package (`@fugood/node-whisper-win32-x64-avx2`, `-sse2`). The AVX2 build also times
+  ggml-small-q5_1 and `speech-28s.wav`, one full meeting pack. Run 47986357932: the AVX2 build was
+  about 9x faster than the shipped build for turbo q5 and 12x for base.
+
+A push that changes the benchmark runs the source builds (a branch's workflow can't be started
+by hand). Run by hand once it's on the default branch to time the shipped builds too.
