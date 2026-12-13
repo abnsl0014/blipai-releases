@@ -403,6 +403,9 @@ else
   record SKIP "Silent mic: 'No sound' notice" "this version has no microphone notices (added in 0.5.10)"
 fi
 
+# --- 4h2. Cursor-aware first letter (0.5.12-rc.6+): cursor-case.sh -----------------
+source "$here/cursor-case.sh" || record FAIL "Cursor stage (cursor-case.sh)" "stopped with status $?"
+
 # What the app logged about each dictation (release builds log only these lines).
 log=$(app_log)
 if [ -n "$log" ]; then

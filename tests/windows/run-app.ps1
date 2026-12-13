@@ -319,6 +319,9 @@ if (App-Has 'id="status-action"') {
   Record SKIP 'Silent mic: ''No sound'' notice' 'this version has no microphone notices (added in 0.5.10)'
 }
 
+# 4h2. Cursor-aware first letter (0.5.12-rc.6+), and a UI Automation probe (cursor-case.ps1).
+try { . "$PSScriptRoot/cursor-case.ps1" } catch { Record FAIL 'Cursor stage (cursor-case.ps1)' "stopped: $($_.Exception.Message)" }
+
 # History.
 $all = (Get-BlipHistory | ForEach-Object { $_.text }) -join ' '
 if ($all -match '(?i)quick brown fox' -and $all -match '(?i)quarterly report') { Record PASS 'Dictations saved to history' "$(@(Get-BlipHistory).Count) entries, including the push-to-talk and hands-free ones" }
