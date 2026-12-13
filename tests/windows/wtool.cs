@@ -394,7 +394,6 @@ static class WTool
         }
     }
 
-    [STAThread]
     // caret: what UI Automation can see of the text just before the cursor in the focused
     // element (probe for a Windows cursor-context reader). One line:
     //   <how>\t<control type>\t<framework>\t<process>\t<up to 40 chars before the cursor, escaped>
@@ -431,6 +430,7 @@ static class WTool
         Console.WriteLine("none\t" + type + "\t" + fw + "\t" + proc + "\t");
     }
 
+    [STAThread]
     static int Main(string[] a)
     {
         try {
