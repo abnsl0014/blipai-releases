@@ -667,6 +667,18 @@ def main():
         out("PASS" if npads == 0 else ("WARN" if whole_machine else "FAIL"), P + "no silence padded in after the start",
             f"pads {json.dumps(pads)}, paddedMs {json.dumps(au.get('paddedMs'))}, start pad {json.dumps(au.get('startPadMs'))}, bursts absorbed {json.dumps(au.get('burstsAbsorbed'))}, main process blocked {json.dumps(lag)}"
             + ("; every channel stopped once while the app's main process was blocked too, so the runner stalled" if npads and whole_machine else ""))
+        if npads:
+            # Which way the Mac call-audio helper went quiet: a restart (restartReasons), a slow
+            # tap rebuild on macOS 26 ("rebuilt: #k after X ms of zeros, took Y ms"), or neither.
+            sc = au.get("systemCapture") or {}
+            diag = [d for d in (sc.get("diag") or []) if isinstance(d, str)]
+            notes = [d for d in diag if re.search(r"rebuil|restart|invalidat|not_alive|not become ready", d)]
+            quiet = sum(1 for d in diag if "silent peak=0 cb=0" in d)
+            summary = next((r.group(0) for d in reversed(diag) for r in [re.search(r"rebuilds=\S+ \([^)]*\)", d)] if r), "")
+            out("WARN", P + "what the call-audio helper said about the pad",
+                f"restarts {sc.get('restarts')}, reasons {json.dumps(sc.get('restartReasons'))}, restart failures {sc.get('restartFailures')}; "
+                f"{summary or 'no rebuilds summary'}; seconds with no callbacks {quiet}; "
+                + (" | ".join(n[:110] for n in notes[-8:]) if notes else f"no rebuild or restart notes in the last {len(diag)} diag lines"))
     mix = au.get("mix") or {}
     if not (not mix and unrecorded("no clipped samples in the recording", "stats.audio.mix")):
         out("PASS" if mix and mix.get("clipped", 0) == 0 else ("FAIL" if mix else "WARN"), P + "no clipped samples in the recording",
