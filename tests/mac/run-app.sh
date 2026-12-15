@@ -266,6 +266,11 @@ else
   judge "Paste last transcript (Cmd+Ctrl+V)" "$last_text" "$pasted" 90
 fi
 
+# --- 4e2. Cursor-aware first letter (0.5.12-rc.6+): cursor-case.sh -----------------
+# Here, straight after the plain dictations, as on Windows: nothing before it has opened
+# Settings or blocked the transcription servers.
+source "$here/cursor-case.sh" || record FAIL "Cursor stage (cursor-case.sh)" "stopped with status $?"
+
 # --- 4f. Audio devices change while the app runs (no restart) ------------------
 # Switching speakers, or a headset becoming the default mic, between dictations.
 outputs_before=$(SwitchAudioSource -c -t output)
@@ -403,9 +408,6 @@ else
   record SKIP "Silent mic: 'No sound' notice" "this version has no microphone notices (added in 0.5.10)"
 fi
 
-# --- 4h2. Cursor-aware first letter (0.5.12-rc.6+): cursor-case.sh -----------------
-source "$here/cursor-case.sh" || record FAIL "Cursor stage (cursor-case.sh)" "stopped with status $?"
-
 # What the app logged about each dictation (release builds log only these lines).
 log=$(app_log)
 if [ -n "$log" ]; then
@@ -529,4 +531,6 @@ if app_has 'id="status-action"'; then
   else record FAIL "Relaunch with an ended session shows sign-in" "after 45 s, windows: $(app_windows)"; fi
   quit_app || pkill -9 -x "$APP_PROCESS"
 fi
+# Last, with the app gone: what an Accessibility read sees in Chrome (INFO only).
+cursor_chrome_probe || true
 exit 0

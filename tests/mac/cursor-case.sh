@@ -1,4 +1,5 @@
-# Dot-sourced by run-app.sh after the dictation checks (signed in, TextEdit open).
+# Dot-sourced by run-app.sh straight after the plain dictations (signed in, TextEdit open).
+# It defines cursor_chrome_probe, which run-app.sh calls at the very end.
 #
 # Cursor-aware first letter (0.5.12-rc.6+). At each key press the app reads the text
 # before the cursor (cursor-context.js, one read-only Accessibility query) and sends one
@@ -31,7 +32,7 @@ PY
 
 # Put PREFIX in TextEdit with the cursor at its end, in front.
 textedit_prefix() {
-  osascript - "$1" > /dev/null 2>&1 << 'OSA'
+  with_timeout 30 osascript - "$1" > /dev/null 2>&1 << 'OSA'
 on run argv
   tell application "TextEdit"
     if (count of documents) is 0 then make new document
@@ -99,10 +100,12 @@ cursor_check() {  # cursor_check NAME PREFIX PHRASE WANT_LABEL WANT_CASE(upper|l
   fi
 }
 
-render_speech "Hello there." "and then we" "Thank you."
+# Not "Thank you.": the app drops that as a Whisper artefact of near-silence, so nothing
+# was typed (run 49457983975).
+render_speech "Hello there." "and then we" "Sounds good to me."
 cursor_check "Cursor: empty document keeps the capital" "" "Hello there." start upper
 cursor_check "Cursor: mid-sentence starts lowercase" "I was thinking that " "and then we" mid lower
-cursor_check "Cursor: after a full stop keeps the capital" "That works for me. " "Thank you." sentence_end upper
+cursor_check "Cursor: after a full stop keeps the capital" "That works for me. " "Sounds good to me." sentence_end upper
 osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
 
 # --- Probe (INFO only): can the app's Accessibility read see Chrome's text? ----------
@@ -147,13 +150,17 @@ elif out == "S":
 else:
     print(out.strip()[:160] or "no output")'
 }
-chrome_app="/Applications/Google Chrome.app"
-if [ -d "$chrome_app" ]; then
-  for kind in textarea contenteditable; do
-    html="$OUT/caret-$kind.html"
-    if [ "$kind" = textarea ]; then field='<textarea id=f rows=4 cols=60>I was thinking that </textarea>'
-    else field="<div id=f contenteditable=true style='border:1px solid #888;min-height:4em'>I was thinking that </div>"; fi
-    cat > "$html" << HTML
+# Called last by run-app.sh, after the app has quit: it opens Chrome and may leave an
+# automation prompt on screen. Run before the meeting stage, the job then sat until its
+# 60-minute limit on all three runners (run 49457983975).
+cursor_chrome_probe() {
+  chrome_app="/Applications/Google Chrome.app"
+  if [ -d "$chrome_app" ]; then
+    for kind in textarea contenteditable; do
+      html="$OUT/caret-$kind.html"
+      if [ "$kind" = textarea ]; then field='<textarea id=f rows=4 cols=60>I was thinking that </textarea>'
+      else field="<div id=f contenteditable=true style='border:1px solid #888;min-height:4em'>I was thinking that </div>"; fi
+      cat > "$html" << HTML
 <!doctype html><title>Caret probe $kind</title><body>$field
 <script>
 const f = document.getElementById('f'); f.focus();
@@ -161,17 +168,18 @@ if (f.setSelectionRange) { f.setSelectionRange(f.value.length, f.value.length); 
 else { const r = document.createRange(); r.selectNodeContents(f); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
 </script>
 HTML
-    open -na "$chrome_app" --args --user-data-dir="$OUT/chrome-probe-$kind" --no-first-run --no-default-browser-check --new-window "file://$html"
-    sleep 6
-    osa -e 'tell application "Google Chrome" to activate' > /dev/null 2>&1 || true
-    sleep 1
-    record INFO "AX probe: Chrome $kind (default)" "$(cursor_probe_read)"
-    osa -e 'tell application "System Events" to set value of attribute "AXManualAccessibility" of (first application process whose name is "Google Chrome") to true' > "$OUT/ax-manual-$kind.txt" 2>&1 || true
-    sleep 2
-    record INFO "AX probe: Chrome $kind (AXManualAccessibility on)" "$(cursor_probe_read)$( [ -s "$OUT/ax-manual-$kind.txt" ] && printf '; setting it said: %s' "$(head -c 120 "$OUT/ax-manual-$kind.txt")")"
-    osa -e 'tell application "Google Chrome" to quit' > /dev/null 2>&1 || pkill -x "Google Chrome" || true
-    sleep 2
-  done
-else
-  record INFO "AX probe: Chrome" "Chrome is not installed on this runner"
-fi
+      open -na "$chrome_app" --args --user-data-dir="$OUT/chrome-probe-$kind" --no-first-run --no-default-browser-check --new-window "file://$html"
+      sleep 6
+      osa -e 'tell application "Google Chrome" to activate' > /dev/null 2>&1 || true
+      sleep 1
+      record INFO "AX probe: Chrome $kind (default)" "$(cursor_probe_read)"
+      osa -e 'tell application "System Events" to set value of attribute "AXManualAccessibility" of (first application process whose name is "Google Chrome") to true' > "$OUT/ax-manual-$kind.txt" 2>&1 || true
+      sleep 2
+      record INFO "AX probe: Chrome $kind (AXManualAccessibility on)" "$(cursor_probe_read)$( [ -s "$OUT/ax-manual-$kind.txt" ] && printf '; setting it said: %s' "$(head -c 120 "$OUT/ax-manual-$kind.txt")")"
+      osa -e 'tell application "Google Chrome" to quit' > /dev/null 2>&1 || pkill -x "Google Chrome" || true
+      sleep 2
+    done
+  else
+    record INFO "AX probe: Chrome" "Chrome is not installed on this runner"
+  fi
+}

@@ -83,7 +83,7 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 
 `cursor-case.sh` (0.5.12-rc.6+; older versions SKIP) dictates three short phrases into TextEdit:
 into an empty document ("Hello there."), after "I was thinking that " ("and then we"), and
-after "That works for me. " ("Thank you."). The app reads the text before the cursor at key
+after "That works for me. " ("Sounds good to me."; not "Thank you.", which the app drops as a Whisper artefact). The app reads the text before the cursor at key
 press and logs `cursor=start|mid|sentence_end` on its `[stt-timing]` line; the check wants
 the exact label (TextEdit is a native app, so the read must work). The first letter (upper,
 lower, upper) is judged only when the Worker reports its verdict (`case=…`, from the
