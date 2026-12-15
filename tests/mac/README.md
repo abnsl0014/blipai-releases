@@ -117,7 +117,7 @@ with the build workflows' `beta_features: meeting_notes`).
    voices over a digital path lose 2-5 % with Whisper, so a lower figure means a dropped or
    hidden turn); the planted facts; the repeated-words reply shown as yours, not hidden as
    an echo; no failed parts or give-up warning, no audio dropped, no silence padded after
-   the start, no clipped samples; the transcriber's timings; the MP3 recording within 3 s
+   the start (WARN, not FAIL, for one pad on every channel while the app's main process was blocked over a second: the runner stalled), no clipped samples; the transcriber's timings; the MP3 recording within 3 s
    of the meeting's length; and the AI notes, with the planted facts.
    sox sometimes hangs opening a virtual device and plays nothing (about one meeting turn a
    run, now and then twice running). Each try gets the turn's speech length + 6 s, and a

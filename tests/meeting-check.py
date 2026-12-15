@@ -656,7 +656,17 @@ def main():
     pads = au.get("pads") or {}
     npads = sum(v or 0 for v in pads.values())
     if not ("pads" not in au and unrecorded("no silence padded in after the start", "stats.audio.pads")):
-        out("PASS" if npads == 0 else "FAIL", P + "no silence padded in after the start", f"pads {json.dumps(pads)}, paddedMs {json.dumps(au.get('paddedMs'))}, start pad {json.dumps(au.get('startPadMs'))}, bursts absorbed {json.dumps(au.get('burstsAbsorbed'))}")
+        # The app pads only when a channel delivered nothing for about 4 s. One pad on every
+        # channel at once, in a meeting where the app's own main process was also held up
+        # for over a second, is the runner stalling (macOS 15 Intel, rc.7, twice), not one
+        # channel's capture: WARN. Anything else stays a FAIL. The lag is in the detail
+        # either way, since only FAIL and WARN lines can be read without the job log.
+        lag = st.get("mainLag") or {}
+        stalled = (lag.get("over1s") or 0) >= 1 or (lag.get("maxMs") or 0) >= 1000
+        whole_machine = len(pads) >= 2 and all((v or 0) == 1 for v in pads.values()) and stalled
+        out("PASS" if npads == 0 else ("WARN" if whole_machine else "FAIL"), P + "no silence padded in after the start",
+            f"pads {json.dumps(pads)}, paddedMs {json.dumps(au.get('paddedMs'))}, start pad {json.dumps(au.get('startPadMs'))}, bursts absorbed {json.dumps(au.get('burstsAbsorbed'))}, main process blocked {json.dumps(lag)}"
+            + ("; every channel stopped once while the app's main process was blocked too, so the runner stalled" if npads and whole_machine else ""))
     mix = au.get("mix") or {}
     if not (not mix and unrecorded("no clipped samples in the recording", "stats.audio.mix")):
         out("PASS" if mix and mix.get("clipped", 0) == 0 else ("FAIL" if mix else "WARN"), P + "no clipped samples in the recording",
