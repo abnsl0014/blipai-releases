@@ -88,7 +88,7 @@ press and logs `cursor=start|mid|sentence_end` on its `[stt-timing]` line; the c
 the exact label (TextEdit is a native app, so the read must work). The first letter (upper,
 lower, upper) is judged only when the Worker reports its verdict (`case=…`, from the
 `X-Proxy-Start-Case` header); with a Worker that predates the change (`case=-`) it is INFO.
-Then an INFO probe: the same Accessibility read against a Chrome textarea and a
+Then, only with `CURSOR_CHROME_PROBE=1` (off by default: with it the step never finished on the runners), an INFO probe: the same Accessibility read against a Chrome textarea and a
 contenteditable box, by default and with `AXManualAccessibility` set on Chrome.
 
 ### Meeting notes

@@ -531,6 +531,9 @@ if app_has 'id="status-action"'; then
   else record FAIL "Relaunch with an ended session shows sign-in" "after 45 s, windows: $(app_windows)"; fi
   quit_app || pkill -9 -x "$APP_PROCESS"
 fi
-# Last, with the app gone: what an Accessibility read sees in Chrome (INFO only).
-cursor_chrome_probe || true
+# What an Accessibility read sees in Chrome (INFO only). Off unless CURSOR_CHROME_PROBE=1:
+# with it, the step never finished on any runner, before the meeting stage (run
+# 49457983975) and here at the very end with every check already passed (run 49466738934).
+# The cause isn't known; job logs would show which command hangs.
+if [ "${CURSOR_CHROME_PROBE:-0}" = 1 ]; then cursor_chrome_probe || true; fi
 exit 0

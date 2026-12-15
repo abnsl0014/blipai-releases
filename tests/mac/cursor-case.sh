@@ -150,9 +150,8 @@ elif out == "S":
 else:
     print(out.strip()[:160] or "no output")'
 }
-# Called last by run-app.sh, after the app has quit: it opens Chrome and may leave an
-# automation prompt on screen. Run before the meeting stage, the job then sat until its
-# 60-minute limit on all three runners (run 49457983975).
+# Called last by run-app.sh, after the app has quit, and only when CURSOR_CHROME_PROBE=1:
+# with the probe in the run, the step sat until its 60-minute limit on every runner.
 cursor_chrome_probe() {
   chrome_app="/Applications/Google Chrome.app"
   if [ -d "$chrome_app" ]; then
