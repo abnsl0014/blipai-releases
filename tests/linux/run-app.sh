@@ -8,6 +8,9 @@
 #   4. dictation into the text box: push-to-talk (hold Ctrl+Super), hands-free
 #      (Ctrl+Super+Space), filler words, Esc to cancel, Paste last transcript (Shift+Alt+Z),
 #      a failed transcription kept as a Missed item with Save audio and Retry, history
+#   4g. meeting notes (beta, 0.5.12 and later; meeting.sh): on the jobs whose matrix entry sets
+#      meeting: true, a scripted two-person meeting started and stopped with Super+Alt+M,
+#      followed to its transcript and AI notes, and checked by tests/meeting-check.py
 #   5. the session ends while the app runs (with the 0.5.10 notices where the build has them)
 #   6. quit: the app, its key listener and its AppImage mount go away; relaunching with the
 #      ended session asks to sign in
@@ -511,6 +514,9 @@ print(len(h), "quick brown fox" in t, "quarterly report" in t)
 read -r n has_ptt has_hf <<< "${history:-0 False False}"
 if [ "$has_ptt" = True ] && [ "$has_hf" = True ]; then record PASS "Dictations saved to history" "$n entries, including the push-to-talk and hands-free ones"
 else record FAIL "Dictations saved to history" "$n entries; push-to-talk found: $has_ptt, hands-free found: $has_hf"; fi
+
+# 4g. Meeting notes (meeting.sh: it records INFO and returns on jobs and builds without them).
+source "$here/meeting.sh"
 
 # --- 5. The session ends while the app runs -----------------------------------------
 # End this session on the server (scope=local: only this runner's session, never the

@@ -266,6 +266,11 @@ else
   judge "Paste last transcript (Cmd+Ctrl+V)" "$last_text" "$pasted" 90
 fi
 
+# --- 4e2. Cursor-aware first letter (0.5.12-rc.6+): cursor-case.sh -----------------
+# Here, straight after the plain dictations, as on Windows: nothing before it has opened
+# Settings or blocked the transcription servers.
+source "$here/cursor-case.sh" || record FAIL "Cursor stage (cursor-case.sh)" "stopped with status $?"
+
 # --- 4f. Audio devices change while the app runs (no restart) ------------------
 # Switching speakers, or a headset becoming the default mic, between dictations.
 outputs_before=$(SwitchAudioSource -c -t output)
@@ -526,4 +531,9 @@ if app_has 'id="status-action"'; then
   else record FAIL "Relaunch with an ended session shows sign-in" "after 45 s, windows: $(app_windows)"; fi
   quit_app || pkill -9 -x "$APP_PROCESS"
 fi
+# What an Accessibility read sees in Chrome (INFO only). Off unless CURSOR_CHROME_PROBE=1:
+# with it, the step never finished on any runner, before the meeting stage (run
+# 49457983975) and here at the very end with every check already passed (run 49466738934).
+# The cause isn't known; job logs would show which command hangs.
+if [ "${CURSOR_CHROME_PROBE:-0}" = 1 ]; then cursor_chrome_probe || true; fi
 exit 0

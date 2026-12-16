@@ -2,12 +2,18 @@
 """Checks a finished Blip meeting (the JSON the app saves in <userData>/meeting-notes/)
 against the scripted conversation the release test played (tests/meeting-script.json).
 
-Shared by tests/mac/meeting.sh and tests/windows/meeting.ps1. Prints one line per check,
-STATUS<TAB>check<TAB>detail (the same format as results.tsv), and writes the timings to
-the file named by --timings as key=value lines.
+Shared by tests/mac/meeting.sh, tests/windows/meeting.ps1 and tests/linux/meeting.sh. Prints
+one line per check, STATUS<TAB>check<TAB>detail (the same format as results.tsv), and writes
+the timings to the file named by --timings as key=value lines.
 
-  meeting-check.py MEETING_JSON SCRIPT_JSON --platform mac|windows --wall-ms N
-                   [--audio FILE] [--turns TSV] [--ref TSV] [--timings OUT] [--notes-expected yes|no]
+  meeting-check.py MEETING_JSON SCRIPT_JSON --platform mac|windows|linux --wall-ms N
+                   [--mic-hears-call yes|no] [--audio FILE] [--turns TSV] [--ref TSV]
+                   [--timings OUT] [--notes-expected yes|no]
+
+--mic-hears-call says whether the runner's virtual mic also hears what plays on the default
+output. Windows' one virtual cable is both (default yes there): the mic lines are copies of
+the call and must be marked as echoes. On the Mac the mic is its own device (default no): each
+side is checked on its own channel. Linux decides from how its PulseAudio is wired.
 
 --turns names the play window of each turn (turn, start and end in epoch ms, the speech's
 own length in ms), so a turn missing from the transcript can be told apart: silent in the
@@ -518,7 +524,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("meeting")
     ap.add_argument("script")
-    ap.add_argument("--platform", required=True)
+    ap.add_argument("--platform", required=True, help="mac, windows or linux")
+    ap.add_argument("--mic-hears-call", choices=("yes", "no"), default=None,
+                    help="the runner's mic also hears the default output (default: yes on windows, no elsewhere)")
     ap.add_argument("--wall-ms", type=int, default=0, help="time between the start and stop keys")
     ap.add_argument("--audio", default="")
     ap.add_argument("--turns", default="", help="play windows: turn, start ms, end ms, speech ms (epoch ms, tab-separated)")
@@ -530,6 +538,17 @@ def main():
     ap.add_argument("--timings", default="")
     ap.add_argument("--notes-expected", default="yes")
     a = ap.parse_args()
+    # One channel carries both voices (Windows' cable), or each side has its own (Mac, Linux's
+    # separate sinks): which mic and echo checks apply.
+    shared = (a.mic_hears_call or ("yes" if a.platform == "windows" else "no")) == "yes"
+    # The Linux port's session.js (0.5.12) predates some of the Mac's diagnostics (stats.stt,
+    # audioDroppedMs, stats.audio): there a missing one is "not recorded", not a failure.
+    # Mac and Windows builds record them, so a missing one still fails there.
+    def unrecorded(check, what):
+        if a.platform != "linux":
+            return False
+        out("INFO", P + check, f"not recorded by this build (no {what} in the meeting)")
+        return True
     m = json.load(open(a.meeting, encoding="utf-8"))
     script = json.load(open(a.script, encoding="utf-8"))
     P = "Meeting: "
@@ -558,7 +577,7 @@ def main():
     you_on_mic = recall(" ".join(t["text"] for t in you), set(words(mic_text)))
     you_on_sys = recall(" ".join(t["text"] for t in you), set(words(sys_text)))
     out("PASS" if them_recall >= 70 else "FAIL", P + "the other side (call audio) is transcribed", f"{them_recall}% of Them's words on the call-audio channel")
-    if a.platform == "windows":
+    if shared:
         # VB-CABLE: the default output IS the default mic, so the mic channel hears both
         # voices exactly as the call channel does. Those mic lines must be marked as echoes
         # (one copy shown), not shown twice.
@@ -605,7 +624,7 @@ def main():
     rep = script["reuse_reply"]
     rep_you = recall(rep, set(words(mic_text)))
     rep_any = recall(rep, shown_words)
-    if a.platform == "mac":
+    if not shared:
         if rep_you >= 70:
             out("PASS", P + "a reply that repeats the other side's words is shown", f"{rep_you}% of \"{rep}\" in your lines (not hidden as an echo)")
         elif rep_any >= 70:
@@ -632,16 +651,42 @@ def main():
     elif lost or "mainLag" in st:
         out("FAIL" if lost else "PASS", P + "the call-audio helper kept every sample", f"warnings: {', '.join(warns) or 'none'}")
     dropped = st.get("audioDroppedMs")
-    out("PASS" if dropped == 0 else "FAIL", P + "no audio dropped from the recording", f"audioDroppedMs {dropped}")
+    if not (dropped is None and unrecorded("no audio dropped from the recording", "stats.audioDroppedMs")):
+        out("PASS" if dropped == 0 else "FAIL", P + "no audio dropped from the recording", f"audioDroppedMs {dropped}")
     pads = au.get("pads") or {}
     npads = sum(v or 0 for v in pads.values())
-    out("PASS" if npads == 0 else "FAIL", P + "no silence padded in after the start", f"pads {json.dumps(pads)}, paddedMs {json.dumps(au.get('paddedMs'))}, start pad {json.dumps(au.get('startPadMs'))}, bursts absorbed {json.dumps(au.get('burstsAbsorbed'))}")
+    if not ("pads" not in au and unrecorded("no silence padded in after the start", "stats.audio.pads")):
+        # The app pads only when a channel delivered nothing for about 4 s. One pad on every
+        # channel at once, in a meeting where the app's own main process was also held up
+        # for over a second, is the runner stalling (macOS 15 Intel, rc.7, twice), not one
+        # channel's capture: WARN. Anything else stays a FAIL. The lag is in the detail
+        # either way, since only FAIL and WARN lines can be read without the job log.
+        lag = st.get("mainLag") or {}
+        stalled = (lag.get("over1s") or 0) >= 1 or (lag.get("maxMs") or 0) >= 1000
+        whole_machine = len(pads) >= 2 and all((v or 0) == 1 for v in pads.values()) and stalled
+        out("PASS" if npads == 0 else ("WARN" if whole_machine else "FAIL"), P + "no silence padded in after the start",
+            f"pads {json.dumps(pads)}, paddedMs {json.dumps(au.get('paddedMs'))}, start pad {json.dumps(au.get('startPadMs'))}, bursts absorbed {json.dumps(au.get('burstsAbsorbed'))}, main process blocked {json.dumps(lag)}"
+            + ("; every channel stopped once while the app's main process was blocked too, so the runner stalled" if npads and whole_machine else ""))
+        if npads:
+            # Which way the Mac call-audio helper went quiet: a restart (restartReasons), a slow
+            # tap rebuild on macOS 26 ("rebuilt: #k after X ms of zeros, took Y ms"), or neither.
+            sc = au.get("systemCapture") or {}
+            diag = [d for d in (sc.get("diag") or []) if isinstance(d, str)]
+            notes = [d for d in diag if re.search(r"rebuil|restart|invalidat|not_alive|not become ready", d)]
+            quiet = sum(1 for d in diag if "silent peak=0 cb=0" in d)
+            summary = next((r.group(0) for d in reversed(diag) for r in [re.search(r"rebuilds=\S+ \([^)]*\)", d)] if r), "")
+            out("WARN", P + "what the call-audio helper said about the pad",
+                f"restarts {sc.get('restarts')}, reasons {json.dumps(sc.get('restartReasons'))}, restart failures {sc.get('restartFailures')}; "
+                f"{summary or 'no rebuilds summary'}; seconds with no callbacks {quiet}; "
+                + (" | ".join(n[:110] for n in notes[-8:]) if notes else f"no rebuild or restart notes in the last {len(diag)} diag lines"))
     mix = au.get("mix") or {}
-    out("PASS" if mix and mix.get("clipped", 0) == 0 else ("FAIL" if mix else "WARN"), P + "no clipped samples in the recording",
-        f"clipped {mix.get('clipped')}, limited {mix.get('limited')}, inputClipped {json.dumps(mix.get('inputClipped'))}" if mix else "no stats.audio.mix in the meeting")
+    if not (not mix and unrecorded("no clipped samples in the recording", "stats.audio.mix")):
+        out("PASS" if mix and mix.get("clipped", 0) == 0 else ("FAIL" if mix else "WARN"), P + "no clipped samples in the recording",
+            f"clipped {mix.get('clipped')}, limited {mix.get('limited')}, inputClipped {json.dumps(mix.get('inputClipped'))}" if mix else "no stats.audio.mix in the meeting")
     stt = st.get("stt") or {}
     have = all(k in stt for k in ("passes", "avgPassMs", "drainMs"))
-    out("PASS" if have and stt.get("passes", 0) > 0 else "FAIL", P + "transcriber timings recorded (stats.stt)", json.dumps(stt)[:600])
+    if not ("stt" not in st and unrecorded("transcriber timings recorded (stats.stt)", "stats.stt")):
+        out("PASS" if have and stt.get("passes", 0) > 0 else "FAIL", P + "transcriber timings recorded (stats.stt)", json.dumps(stt)[:600])
     out("INFO", P + "audio rate", json.dumps(au.get("rate"))[:200])
     if "systemRetries" in au or "systemStartedLateMs" in au:   # after beta.9: call audio retried after a failed start
         late = au.get("systemStartedLateMs")

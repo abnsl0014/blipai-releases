@@ -214,6 +214,12 @@ $pasted = Wait-Text 15
 if (-not $lastText) { Record SKIP 'Paste last transcript (Shift+Alt+Z)' 'no earlier dictation to paste' }
 else { Judge 'Paste last transcript (Shift+Alt+Z)' $lastText $pasted 90 | Out-Null }
 
+# 4f. Cursor-aware first letter (0.5.12-rc.6+), and a UI Automation probe (cursor-case.ps1).
+# Here, straight after the plain dictations: 4g blocks the transcription servers and 4h
+# leaves the app's Settings window open, and after them rc.7's two short dictations
+# typed nothing (run 49459298144) although 4a-4e passed in the same run.
+try { . "$PSScriptRoot/cursor-case.ps1" } catch { Record FAIL 'Cursor stage (cursor-case.ps1)' "stopped: $($_.Exception.Message)" }
+
 Record SKIP 'Dictates after the speakers or default mic change' 'the Windows runner has one virtual audio device; tested on Mac'
 Record SKIP 'First dictation after the PC wakes from sleep' 'a GitHub runner can''t sleep and wake; check by hand'
 Record SKIP 'Real Bluetooth or USB mic plugged in or out mid-dictation' 'no such hardware on a runner'

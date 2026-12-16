@@ -13,6 +13,7 @@
 //   wtool uia-text PROCESS          the text of every element in the process's windows
 //   wtool uia-press PROCESS LABEL [--until-gone]
 //                                   click the first button whose name contains LABEL
+//   wtool caret                     what UI Automation sees just before the cursor in the focused element
 //   wtool screenshot FILE           PNG of the whole screen
 //   wtool speak-file FILE TEXT [female|male]  synthesize TEXT (Windows' built-in voice) to a WAV file; prints the voice
 //   wtool play FILE                 play a WAV on the default output and wait until it ends
@@ -26,6 +27,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 using System.Windows.Forms;
 
 static class WTool
@@ -392,6 +394,42 @@ static class WTool
         }
     }
 
+    // caret: what UI Automation can see of the text just before the cursor in the focused
+    // element (probe for a Windows cursor-context reader). One line:
+    //   <how>\t<control type>\t<framework>\t<process>\t<up to 40 chars before the cursor, escaped>
+    // how = textpattern (caret found via TextPattern.GetSelection), value-only (ValuePattern
+    // text but no caret position), none (neither), or error:<message>.
+    static void Caret()
+    {
+        AutomationElement el = null;
+        try { el = AutomationElement.FocusedElement; } catch (Exception e) { Console.WriteLine("error:" + e.Message.Replace('\t', ' ')); return; }
+        if (el == null) { Console.WriteLine("none\t-\t-\t-\t"); return; }
+        string type = "-", fw = "-", proc = "-";
+        try { type = el.Current.ControlType.ProgrammaticName; } catch { }
+        try { fw = el.Current.FrameworkId; } catch { }
+        try { proc = System.Diagnostics.Process.GetProcessById(el.Current.ProcessId).ProcessName; } catch { }
+        Func<string, string> esc = t => (t ?? "").Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+        object pat;
+        if (el.TryGetCurrentPattern(TextPattern.Pattern, out pat)) {
+            try {
+                var sel = ((TextPattern)pat).GetSelection();
+                if (sel != null && sel.Length > 0) {
+                    var r = sel[0].Clone();
+                    r.MoveEndpointByRange(TextPatternRangeEndpoint.End, sel[0], TextPatternRangeEndpoint.Start);
+                    r.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -40);
+                    Console.WriteLine("textpattern\t" + type + "\t" + fw + "\t" + proc + "\t" + esc(r.GetText(-1)));
+                    return;
+                }
+            } catch (Exception e) { Console.WriteLine("error:" + e.Message.Replace('\t', ' ') + "\t" + type + "\t" + fw + "\t" + proc + "\t"); return; }
+        }
+        if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) {
+            string v = ""; try { v = ((ValuePattern)pat).Current.Value; } catch { }
+            Console.WriteLine("value-only\t" + type + "\t" + fw + "\t" + proc + "\t" + esc(v.Length > 40 ? v.Substring(v.Length - 40) : v));
+            return;
+        }
+        Console.WriteLine("none\t" + type + "\t" + fw + "\t" + proc + "\t");
+    }
+
     [STAThread]
     static int Main(string[] a)
     {
@@ -418,6 +456,7 @@ static class WTool
             else if (cmd == "windows" && a.Length == 2) { foreach (var w in TopWindows(Pids(a[1]))) Console.WriteLine(w.Value); }
             else if (cmd == "uia-text" && a.Length == 2) UiaText(a[1]);
             else if (cmd == "minimize" && a.Length == 2) Minimize(a[1]);
+            else if (cmd == "caret" && a.Length == 1) Caret();
             else if (cmd == "uia-press" && (a.Length == 3 || (a.Length == 4 && a[3] == "--until-gone"))) UiaPress(a[1], a[2], a.Length == 4);
             else if (cmd == "screenshot" && a.Length == 2) Screenshot(a[1]);
             else if (cmd == "speak-file" && (a.Length == 3 || a.Length == 4)) {

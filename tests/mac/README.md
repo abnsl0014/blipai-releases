@@ -47,6 +47,7 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | Updater files | `verify-release.sh` | `latest-mac.yml` names this version, and the zips it lists are on the release with that size. Downloaded files match its sha512. Each zip holds an app of this version for the right CPU, signed by the same identity as the installed app (what Squirrel.Mac checks before it swaps in an update). Gatekeeper rejecting a zip's app is a warning: updates skip Gatekeeper, but someone opening that zip by hand is blocked. |
 | Permissions | `grant-permissions.sh` | Grants Microphone, Accessibility, Input Monitoring and Automation of System Events, as a person does during onboarding, and System Audio Recording, which meeting notes ask for the first time a meeting starts (the call's audio is recorded with a Core Audio tap). |
 | The app | `run-app.sh` | See below. |
+| Cursor-aware first letter | `cursor-case.sh` (from `run-app.sh`) | See "Cursor-aware first letter" below. |
 | Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 
@@ -78,6 +79,18 @@ sign-in and dictation are skipped with a warning, and everything else still runs
    token in the app, pressing Fn shows "You're signed out", and **Sign in** starts
    signing in again.
 
+### Cursor-aware first letter
+
+`cursor-case.sh` (0.5.12-rc.6+; older versions SKIP) dictates three short phrases into TextEdit:
+into an empty document ("Hello there."), after "I was thinking that " ("and then we"), and
+after "That works for me. " ("Sounds good to me."; not "Thank you.", which the app drops as a Whisper artefact). The app reads the text before the cursor at key
+press and logs `cursor=start|mid|sentence_end` on its `[stt-timing]` line; the check wants
+the exact label (TextEdit is a native app, so the read must work). The first letter (upper,
+lower, upper) is judged only when the Worker reports its verdict (`case=…`, from the
+`X-Proxy-Start-Case` header); with a Worker that predates the change (`case=-`) it is INFO.
+Then, only with `CURSOR_CHROME_PROBE=1` (off by default: with it the step never finished on the runners), an INFO probe: the same Accessibility read against a Chrome textarea and a
+contenteditable box, by default and with `AXManualAccessibility` set on Chrome.
+
 ### Meeting notes
 
 `meeting.sh` runs after the dictation checks, signed in. It skips itself on versions without
@@ -104,7 +117,7 @@ with the build workflows' `beta_features: meeting_notes`).
    voices over a digital path lose 2-5 % with Whisper, so a lower figure means a dropped or
    hidden turn); the planted facts; the repeated-words reply shown as yours, not hidden as
    an echo; no failed parts or give-up warning, no audio dropped, no silence padded after
-   the start, no clipped samples; the transcriber's timings; the MP3 recording within 3 s
+   the start (WARN, not FAIL, for one pad on every channel while the app's main process was blocked over a second: the runner stalled), no clipped samples; the transcriber's timings; the MP3 recording within 3 s
    of the meeting's length; and the AI notes, with the planted facts.
    sox sometimes hangs opening a virtual device and plays nothing (about one meeting turn a
    run, now and then twice running). Each try gets the turn's speech length + 6 s, and a

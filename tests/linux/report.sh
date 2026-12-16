@@ -5,14 +5,8 @@
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 
-redact() {
-  sed -E \
-    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/<jwt>/g' \
-    -e 's/((access_|refresh_)?token)=[^&" ]+/\1=<redacted>/g' \
-    -e 's/(Bearer )[A-Za-z0-9._~+\/-]+/\1<redacted>/g' \
-    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
-}
-for f in "$OUT"/*.log "$OUT"/*.txt "$OUT"/*.tsv "$OUT"/*.events "$OUT"/*.json; do
+# redact() is in lib.sh. The meeting stage's files (meeting-*.json, .tsv, .txt, .md) are covered.
+for f in "$OUT"/*.log "$OUT"/*.txt "$OUT"/*.tsv "$OUT"/*.events "$OUT"/*.json "$OUT"/*.md; do
   [ -f "$f" ] && { redact < "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
 done
 
@@ -36,6 +30,8 @@ where=$(cat "$OUT/distro.txt" 2>/dev/null || distro)
     esac
     echo "| $icon | $name | ${detail//|/\\|} |"
   done < "$RESULTS"
+  # The meeting stage's timings table (meeting.sh), where it ran.
+  [ -s "$OUT/meeting-summary.md" ] && { echo; cat "$OUT/meeting-summary.md"; }
 } | redact >> "$GITHUB_STEP_SUMMARY"
 
 echo "$pass passed, $fail failed, $warn warnings, $skip skipped${DESKTOP:+, $harness harness problems}"

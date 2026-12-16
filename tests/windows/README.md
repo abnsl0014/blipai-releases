@@ -21,6 +21,7 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | Updater files | `verify-release.ps1` | `latest.yml` names this version; its files are on the release with that size and sha512; the blockmap for differential updates is there. An unsigned installer is a warning. |
 | Update path and install | `install-app.ps1` | On the latest published release: installs the previous one, launches it, and checks that its updater is offered this version. Then installs this release with `/S` (per user, no admin), and checks the version, signature, Installed apps entry, Start menu and desktop shortcuts and `WinKeyServer.exe`. A failed installer is retried once; each failure is a warning with the crash Windows logged. |
 | The app | `run-app.ps1` | See below. |
+| Cursor-aware first letter | `cursor-case.ps1` (from `run-app.ps1`), `wtool caret` | See "Cursor-aware first letter" below. |
 | Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.ps1` | The job summary; fails the job if any check failed. |
 
@@ -42,6 +43,16 @@ The **App version** check compares the exe's file version with the release. A Wi
 version holds only numbers, so for a pre-release tag (`v0.5.12-beta.1`) it compares the
 numeric part (0.5.12), and checks the full version in the app's own `package.json` inside
 `app.asar` and on the Installed apps entry.
+
+### Cursor-aware first letter
+
+`cursor-case.ps1` (0.5.12-rc.6+; older versions SKIP). The Windows app has no cursor reader
+yet, so its `[stt-timing]` line must say `cursor=unknown` and the Worker guesses from the
+words: "Hello there." keeps its capital, "and then we" starts lowercase. The first letter is
+judged only when the Worker reports its verdict (`case=…`); before it is deployed, INFO.
+Then an INFO probe with `wtool caret`: what UI Automation sees just before the cursor in
+Notepad and in Chrome (a textarea and a contenteditable box), the input a Windows reader
+would need (`uia-caret-probe.txt`).
 
 ### Meeting notes
 
