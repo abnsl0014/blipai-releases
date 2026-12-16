@@ -19,9 +19,20 @@ on:
         description: "Release tag to test, e.g. v0.5.10 (drafts work). Empty = the latest published release."
         required: false
         default: ""
+      runner:
+        description: "Run on one runner only, e.g. windows-2025 (a baseline, or a retry when one runner type had no capacity)."
+        type: choice
+        options: [all, windows-2025, windows-2022]
+        default: all
+      meeting_env:
+        description: "Optional BLIP_NAME=value the app gets for the meeting check, e.g. BLIP_WHISPER_VARIANT=default to time the CPU transcriber."
+        required: false
+        default: ""
   push:
     paths:
       - "tests/windows/**"
+      - "!tests/windows/bench/**"
+      - "tests/meeting-*"
       - ".github/workflows/windows-release-test.yml"
 
 permissions:
@@ -40,9 +51,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-2022]
+        # Run workflow's runner input picks one; push and release runs use all of them.
+        os: ${{ fromJSON(inputs.runner && inputs.runner != 'all' && format('["{0}"]', inputs.runner) || '["windows-2025","windows-2022"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    # The meeting check (meeting.sh/.ps1) adds up to ~30 min: a 600 MB model download
+    # and transcription on the runner's CPU.
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh
@@ -67,10 +81,11 @@ jobs:
         run: ./tests/windows/install-app.ps1
 
       - name: Launch, sign in, dictate, quit
-        timeout-minutes: 25
+        timeout-minutes: 60
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
+          MEETING_APP_ENV: ${{ inputs.meeting_env }}
         run: ./tests/windows/run-app.ps1
 
       - name: Report

@@ -8,6 +8,7 @@
 #      dictating after the speakers change and after a new default mic appears, and,
 #      when the app has them (0.5.10+): the "No sound" notice and its Open Settings,
 #      a failed transcription kept as a Missed item with Save audio and Retry
+#   4i. meeting notes (beta, meeting.sh): a scripted two-person meeting through to notes
 #   5. (0.5.10+) the session ends while the app runs: "You're signed out" and Sign in
 #   6. quit: the app and its key listener exit; relaunching then shows sign-in
 # Speech comes from `say` into the virtual mic, keys from tests/mac/keys.swift.
@@ -28,8 +29,8 @@ signed_in() {
   local config; config=$(app_config)
   [ -n "$config" ] && python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("authToken") else 1)' "$config"
 }
-launch() {  # like launch_app, keeping the app's stdout/stderr (console.error survives in release builds)
-  open --stdout "$OUT/app-stdout.log" --stderr "$OUT/app-stderr.log" -a "$APP"
+launch() {  # like launch_app, keeping the app's stdout/stderr (console.error survives in release builds); LAUNCH_ENV=NAME=VALUE adds one variable
+  open ${LAUNCH_ENV:+--env "$LAUNCH_ENV"} --stdout "$OUT/app-stdout.log" --stderr "$OUT/app-stderr.log" -a "$APP"
   wait_until 30 app_running
 }
 ui_dump() {  # ui_dump NAME [WINDOW] → $OUT/ui-NAME.txt (Chromium can take a moment to build its tree)
@@ -428,6 +429,9 @@ else
   record FAIL "Dictations saved to history" "$history_count entries; push-to-talk found: $has_ptt, hands-free found: $has_handsfree"
 fi
 
+# --- 4i. Meeting notes (beta): a scripted two-person meeting (meeting.sh) ---------
+source "$here/meeting.sh"
+
 # --- 5. The session ends while the app runs: "Sign in" notice (0.5.10+) ---------
 # What a user sees when their session can no longer be renewed. End this session on
 # the server (scope=local: only this runner's session, never the account's other
@@ -484,7 +488,27 @@ else
 fi
 
 # --- 6. Quit ------------------------------------------------------------------
-if quit_app; then record PASS "Quits" ""; else record FAIL "Quits" "still running 15 s after quit"; pkill -9 -x "$APP_PROCESS"; fi
+# With meeting audio still to transcribe (0.5.12+), Quit first asks "Blip is still
+# transcribing your meeting … Quit anyway?" [Keep transcribing] [Quit]. Answer Quit.
+if quit_app; then record PASS "Quits" ""
+else
+  ui_dump quit-prompt
+  prompt=$(grep -i -m1 'still transcribing' "$OUT/ui-quit-prompt.txt" 2>/dev/null)
+  if [ -n "$prompt" ]; then
+    record PASS "Quit while transcribing asks first" "$(cut -c1-140 <<< "$prompt")"
+    # The prompt's own window, so a "Quit" elsewhere can't take the press.
+    prompt_window=$(awk '/^== window: /{w=substr($0, 12)} tolower($0) ~ /still transcribing/{print w; exit}' "$OUT/ui-quit-prompt.txt")
+    pressed=$(if [ -n "$prompt_window" ]; then press "Quit" "$prompt_window"; else press "Quit"; fi)
+    if grep -q '^pressed "Quit' <<< "$pressed" && wait_until 15 bash -c "! pgrep -x '$APP_PROCESS'"; then
+      record PASS "Quits" "after Quit in the still-transcribing prompt"
+    else
+      record FAIL "Quits" "still running 15 s after Quit in the still-transcribing prompt; press: $(cut -c1-120 <<< "$pressed")"
+      pkill -9 -x "$APP_PROCESS"
+    fi
+  else
+    record FAIL "Quits" "still running 15 s after quit; windows: $(app_windows)"; pkill -9 -x "$APP_PROCESS"
+  fi
+fi
 sleep 2
 if key_server_running; then record FAIL "Key listener exits with the app" "MacKeyServer still running"
 else record PASS "Key listener exits with the app" ""; fi
@@ -493,9 +517,13 @@ collect_crash_reports
 # Relaunching with that ended session asks the user to sign in again.
 if app_has 'id="status-action"'; then
   launch
-  sleep 15
-  if app_windows | grep -qi welcome; then record PASS "Relaunch with an ended session shows sign-in" "windows: $(app_windows)"
-  else record FAIL "Relaunch with an ended session shows sign-in" "windows: $(app_windows)"; fi
+  # Waits for it rather than looking once: 15 s after relaunch the Intel runner sometimes
+  # still showed only the main window (v0.5.11 and v0.5.12-beta.2 alike).
+  t0=$(date +%s)
+  welcome_shown() { app_windows | grep -qi welcome; }
+  if wait_until 45 welcome_shown; then
+    record PASS "Relaunch with an ended session shows sign-in" "after $(( $(date +%s) - t0 )) s; windows: $(app_windows)"
+  else record FAIL "Relaunch with an ended session shows sign-in" "after 45 s, windows: $(app_windows)"; fi
   quit_app || pkill -9 -x "$APP_PROCESS"
 fi
 exit 0

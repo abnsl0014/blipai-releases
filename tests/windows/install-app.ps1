@@ -72,8 +72,22 @@ $dir = Split-Path $exe
 Add-Env APP_EXE $exe
 Add-Env INSTALL_DIR $dir
 
+# A Windows file version holds only numbers (0.5.12.0), so for a pre-release tag such as
+# 0.5.12-beta.1 the exe can only carry 0.5.12: compare the numeric part there. The full
+# version is still checked below, on the Installed apps entry (DisplayVersion) and in the
+# app's own package.json inside app.asar (what the updater compares).
 $v = (Get-Item $exe).VersionInfo.ProductVersion
-if ($v -eq $env:VERSION -or $v -like "$env:VERSION.*") { Record PASS 'App version' $v } else { Record FAIL 'App version' "app says $v, release is $env:VERSION" }
+$numeric = $env:VERSION -replace '[-+].*$', ''
+if ($v -eq $env:VERSION -or $v -like "$env:VERSION.*") { Record PASS 'App version' $v }
+elseif ($numeric -ne $env:VERSION -and ($v -eq $numeric -or $v -like "$numeric.*")) { Record PASS 'App version' "$v (file versions can't hold the pre-release part of $env:VERSION)" }
+else { Record FAIL 'App version' "app says $v, release is $env:VERSION" }
+$asar = Join-Path $dir 'resources\app.asar'
+if (Test-Path $asar) {
+  # The asar header is JSON followed by the files; package.json's "version" is in plain text.
+  $m = Select-String -Path $asar -Pattern ('"version":\s*"' + [regex]::Escape($env:VERSION) + '"') -SimpleMatch:$false -List -ErrorAction SilentlyContinue
+  if ($m) { Record PASS 'App version (package.json in app.asar)' $env:VERSION }
+  else { Record FAIL 'App version (package.json in app.asar)' "no `"version`": `"$env:VERSION`" in app.asar" }
+}
 
 $sig = Get-AuthenticodeSignature -FilePath $exe
 if ($sig.Status -eq 'Valid') { Record PASS 'App is code-signed' $sig.SignerCertificate.Subject }

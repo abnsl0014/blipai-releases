@@ -19,10 +19,20 @@ if ! swiftc -O "$(dirname "$0")/keys.swift" -o "$KEYS" > "$OUT/swiftc.txt" 2>&1;
   exit 0
 fi
 record INFO "Key tool permissions" "$("$KEYS" access)"
+# The meeting test's audio device watcher (sample rate and running state of every device).
+# Optional: without it the meeting test just doesn't print device changes.
+swiftc -O "$(dirname "$0")/devwatch.swift" -o "$RUNNER_TEMP/devwatch" > "$OUT/swiftc-devwatch.txt" 2>&1 \
+  || record INFO "Build the audio device watcher" "failed, so no device changes in the meeting check: $(tail -n 2 "$OUT/swiftc-devwatch.txt" | tr '\n' ' ' | cut -c1-200)"
 
 # --- virtual microphone -------------------------------------------------------
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-retry brew install --cask blackhole-2ch blackhole-16ch > "$OUT/brew-blackhole.txt" 2>&1 \
+# per-turn-64ch: the meeting's other side plays to BlackHole 64ch, an output that isn't the
+# default, as a call app set to headphones would while the Mac's default stays elsewhere.
+# per-turn-swap makes BlackHole 64ch the default for the meeting instead (see meeting.sh).
+# (a string, not an array: under set -u an empty array is an error in macOS's bash 3.2)
+extra_cask=""
+case "${MEETING_PLAYBACK:-}" in per-turn-64ch|per-turn-swap) extra_cask=blackhole-64ch ;; esac
+retry brew install --cask blackhole-2ch blackhole-16ch $extra_cask > "$OUT/brew-blackhole.txt" 2>&1 \
   || { tail -n 20 "$OUT/brew-blackhole.txt"; record FAIL "Install BlackHole (virtual audio)" "brew failed"; }
 retry brew install switchaudio-osx sox > "$OUT/brew-tools.txt" 2>&1 \
   || { tail -n 20 "$OUT/brew-tools.txt"; record FAIL "Install SwitchAudioSource and sox" "brew failed"; }

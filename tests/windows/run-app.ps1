@@ -8,6 +8,7 @@
 #      (Shift+Alt+Z), history; and, when the app has them (0.5.10+): the "No sound"
 #      notice and Open Settings, a failed transcription kept as a Missed item with
 #      Save audio and Retry
+#   4i. meeting notes (beta, meeting.ps1): a scripted two-person meeting through to notes
 #   5. (0.5.10+) the session ends while the app runs: "You're signed out" and Sign in
 #   6. quit; relaunching with the ended session shows sign-in
 . "$PSScriptRoot/lib.ps1"
@@ -327,6 +328,9 @@ else {
 }
 $log = App-Log
 if ($log) { Select-String -Path $log -Pattern '\[(stt|paste)-timing\]' | ForEach-Object { $_.Line } | Set-Content (Join-Path $OUT 'dictation-timing.txt') }
+
+# 4i. Meeting notes (beta): a scripted two-person meeting (meeting.ps1).
+. "$PSScriptRoot/meeting.ps1"
 }   # $micWorks
 
 # --- 5. The session ends while the app runs: "Sign in" notice (0.5.10+) ---------
