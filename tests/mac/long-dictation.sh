@@ -1,0 +1,112 @@
+# Dot-sourced by run-app.sh after the cursor stage (signed in, TextEdit open).
+#
+# Long dictations (over 30 s), on the runner's own network and on a slow uplink.
+# Most dictations are short; a long one uploads about 32 KB of audio per second of
+# speech, and on a slow uplink that upload used to happen after the key release
+# (customer, 2026-12: 198 s take, 2.2 s in the Worker, 21.6 s waiting).
+# Builds with the beta stream_upload baked in (0.5.12-stream.*) send the audio while it
+# is recorded; their [stt-timing] line then ends in upload=stream. Every other build
+# uploads at release (upload= missing), and the checks below are INFO for them, so the
+# same stage measures the baseline and the change.
+#
+# Slow uplink: pf + dummynet pace traffic to proxy.tryblipai.com at 1 Mbit/s for one
+# dictation, then the rules are removed (as 4g does for its block).
+
+long_text="Good morning everyone. I wanted to share a quick update on the garden project before our meeting on Thursday. \
+The new raised beds are finished, and the soil was delivered on Monday afternoon. \
+We planted tomatoes, peppers, and three kinds of lettuce along the south fence, where the light is best. \
+The watering schedule is now twice a day, early in the morning and again after sunset. \
+Next week we still need to fix the gate, label every row, and order more mulch for the paths. \
+If you can help on Saturday, please bring gloves, a hat, and plenty of water. \
+Thank you all for the hard work so far, it already looks wonderful."
+long_text2="Here is the plan for the community library fair next month. \
+We will set up twelve tables in the main hall, with children's books near the windows and cookbooks by the door. \
+Volunteers arrive at eight, the doors open at ten, and we close at four in the afternoon. \
+Every visitor can take two free books, and there will be a reading corner with music for younger kids. \
+Please sign up for one shift on the shared sheet before Friday, and tell Maria if you can bring a folding table. \
+After the fair we will donate the remaining books to the hospital and the two schools nearby. \
+Thanks again for helping make this a great day for the neighborhood."
+
+stream_build=0
+app_has '"stream_upload"' && stream_build=1   # build-flags.json of a test build with the beta baked in
+
+speak_long() {  # speak_long "text" → plays it into BlackHole 2ch (a long phrase: time limit from its length)
+  [ -s "$(speech_file "$1")" ] || render_speech "$1"
+  local f secs; f=$(speech_file "$1"); secs=$(( $(speech_tenths "$f") / 10 + 15 ))
+  with_timeout "$secs" sox -q "$f" -t coreaudio "BlackHole 2ch" || echo "$(date -u +%T) sox long phrase failed or hung" >> "$OUT/sox-retries.txt"
+}
+
+long_dictation() {  # long_dictation NAME TEXT → judges it; sets LD_WAIT (release→text ms) and LD_LINE ([stt-timing])
+  local name="$1" text="$2" t0 t1 typed
+  local lines_before; lines_before=$(wc -l < "$(app_log)" 2>/dev/null || echo 0)
+  focus_textedit
+  "$KEYS" down fn
+  sleep 0.6
+  speak_long "$text"
+  sleep 0.8
+  "$KEYS" up fn
+  t0=$(now_ms)
+  typed=$(wait_text 90)
+  t1=$(now_ms)
+  judge "$name" "$text" "$typed" 80
+  LD_LINE=$(tail -n +"$((lines_before + 1))" "$(app_log)" 2>/dev/null | grep -a '\[stt-timing\] client=' | tail -n 1 | sed 's/.*\[stt-timing\] //')
+  if [ -n "$typed" ]; then LD_WAIT=$((t1 - t0 - 2000)); else LD_WAIT=-; fi
+}
+
+upload_of() { grep -o 'upload=[^ ]*' <<< "$1" | head -n 1 | sed 's/upload=//'; }
+judge_upload() {  # judge_upload CHECK LINE
+  local up; up=$(upload_of "$2")
+  if [ "$stream_build" = 1 ]; then
+    if [ "$up" = stream ]; then record PASS "$1" "upload=stream: $(grep -o 'sent=[^ ]* atRelease=[^ ]*' <<< "$2")"
+    elif [ -n "$2" ]; then record FAIL "$1" "upload=${up:-batch} (expected stream); line: $(cut -c1-200 <<< "$2")"
+    else record FAIL "$1" "no [stt-timing] line for this dictation"; fi
+  else
+    record INFO "$1" "this build has no stream_upload baked in: upload=${up:-batch (at release)}"
+  fi
+}
+
+if [ ! -f "$(speech_file "$long_text")" ]; then render_speech "$long_text" "$long_text2"; fi
+record INFO "Long dictation speech" "$(( $(speech_tenths "$(speech_file "$long_text")") / 10 )) s and $(( $(speech_tenths "$(speech_file "$long_text2")") / 10 )) s of speech"
+
+# L1. Long dictation on the runner's network.
+long_dictation "Long dictation (over 30 s) types everything" "$long_text"
+record INFO "Long dictation: key released → text" "${LD_WAIT} ms; $(cut -c1-220 <<< "$LD_LINE")"
+judge_upload "Long dictation streams while recording" "$LD_LINE"
+osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
+
+# L2. The same on a 1 Mbit/s uplink to the transcription server.
+slow_ips=$( (dig +short A proxy.tryblipai.com; dig +short AAAA proxy.tryblipai.com) | grep -E '^[0-9a-f.:]+$' | grep -E '[.:]' | sort -u | xargs)
+if [ -z "$slow_ips" ]; then
+  record SKIP "Long dictation on a slow uplink (1 Mbit/s)" "could not resolve proxy.tryblipai.com"
+else
+  {
+    cat /etc/pf.conf
+    echo 'dummynet-anchor "blip-slow"'
+    echo 'anchor "blip-slow"'
+  } > "$RUNNER_TEMP/pf-slow.conf"
+  printf 'dummynet out quick proto tcp from any to { %s } pipe 1\n' "$(sed 's/ /, /g' <<< "$slow_ips")" > "$RUNNER_TEMP/pf-slow-anchor.conf"
+  sudo dnctl pipe 1 config bw 1Mbit/s > /dev/null 2>&1
+  sudo pfctl -E > /dev/null 2>&1
+  sudo pfctl -f "$RUNNER_TEMP/pf-slow.conf" > /dev/null 2>&1
+  sudo pfctl -a blip-slow -f "$RUNNER_TEMP/pf-slow-anchor.conf" > "$OUT/pf-slow.txt" 2>&1
+  shaped=$(sudo pfctl -a blip-slow -s dummynet 2>/dev/null | head -n 2 | tr '\n' ' ')
+  record INFO "Uplink to proxy.tryblipai.com paced at 1 Mbit/s" "${shaped:-no dummynet rule shown: $(head -c 200 "$OUT/pf-slow.txt")}"
+  long_dictation "Long dictation on a slow uplink types everything" "$long_text2"
+  sudo pfctl -a blip-slow -F all > /dev/null 2>&1
+  sudo dnctl -q flush > /dev/null 2>&1
+  sudo pfctl -f /etc/pf.conf > /dev/null 2>&1
+  record INFO "Slow uplink: key released → text" "${LD_WAIT} ms; $(cut -c1-220 <<< "$LD_LINE")"
+  # How slow the upload really was: batch = up KB over (client − worker) ms.
+  rate=$(python3 - "$LD_LINE" << 'PY'
+import re, sys
+l = sys.argv[1]
+g = lambda k: (re.search(k + r'=(\d+)', l) or [None, None])[1]
+up, client, worker = g('up'), g('client'), g('worker')
+if 'upload=' not in l and up and client and worker and int(client) > int(worker):
+    print(f"{int(up) * 8 / 1000 / ((int(client) - int(worker)) / 1000):.2f} Mbit/s measured on the upload")
+PY
+)
+  [ -n "$rate" ] && record INFO "Slow uplink: measured" "$rate"
+  judge_upload "Slow uplink: long dictation streams while recording" "$LD_LINE"
+  osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
+fi
