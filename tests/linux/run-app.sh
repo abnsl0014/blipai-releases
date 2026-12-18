@@ -8,6 +8,8 @@
 #   4. dictation into the text box: push-to-talk (hold Ctrl+Super), hands-free
 #      (Ctrl+Super+Space), filler words, Esc to cancel, Paste last transcript (Shift+Alt+Z),
 #      a failed transcription kept as a Missed item with Save audio and Retry, history
+#   4f2. dictations over 15 s (about 20 s and 35 s), on the runner's network and on a
+#      1 Mbit/s uplink (long-dictation.sh)
 #   4g. meeting notes (beta, 0.5.12 and later; meeting.sh): on the jobs whose matrix entry sets
 #      meeting: true, a scripted two-person meeting started and stopped with Super+Alt+M,
 #      followed to its transcript and AI notes, and checked by tests/meeting-check.py
@@ -514,6 +516,10 @@ print(len(h), "quick brown fox" in t, "quarterly report" in t)
 read -r n has_ptt has_hf <<< "${history:-0 False False}"
 if [ "$has_ptt" = True ] && [ "$has_hf" = True ]; then record PASS "Dictations saved to history" "$n entries, including the push-to-talk and hands-free ones"
 else record FAIL "Dictations saved to history" "$n entries; push-to-talk found: $has_ptt, hands-free found: $has_hf"; fi
+
+# 4f2. Dictations over 15 s, on the runner's network and on a 1 Mbit/s uplink
+# (long-dictation.sh: upload=stream on builds with the beta stream_upload baked in).
+source "$here/long-dictation.sh"
 
 # 4g. Meeting notes (meeting.sh: it records INFO and returns on jobs and builds without them).
 source "$here/meeting.sh"

@@ -1,10 +1,10 @@
 # Dot-sourced by run-app.ps1 after the cursor stage (signed in, text box open).
-# Mirrors tests/mac/long-dictation.sh: long dictations (over 30 s) on the runner's own
-# network and on a 1 Mbit/s uplink. A long one uploads about 32 KB of audio per second
-# of speech; builds with the beta stream_upload baked in (0.5.12-stream.*) send it while
-# it is recorded and log upload=stream on their [stt-timing] line. Every other build
-# uploads at release, and the upload checks are INFO for them, so the same stage
-# measures the baseline and the change.
+# Mirrors tests/mac/long-dictation.sh: dictations over 15 s (about 20 s and 40 s) on the
+# runner's own network and on a 1 Mbit/s uplink. They upload about 32 KB of audio per
+# second of speech; builds with the beta stream_upload baked in (0.5.12-stream.3 and later:
+# from 15 s of recording) send it while it is recorded and log upload=stream on their
+# [stt-timing] line. Every other build uploads at release, and the upload checks are INFO
+# for them, so the same stage measures the baseline and the change.
 # Slow uplink: a Policy-based QoS throttle on traffic to proxy.tryblipai.com for one
 # dictation, removed after it.
 
@@ -22,12 +22,21 @@ $longText2 = 'Here is the plan for the community library fair next month. ' +
   'Please sign up for one shift on the shared sheet before Friday, and tell Maria if you can bring a folding table. ' +
   'After the fair we will donate the remaining books to the hospital and the two schools nearby. ' +
   'Thanks again for helping make this a great day for the neighborhood.'
+# About 20 s each: past the 15 s mark where streaming starts, under 30 s.
+$midText = 'Quick note about the team lunch on Friday. We booked a table for ten at the Italian place across the street, at half past twelve. ' +
+  'Please let me know by Wednesday if you have any allergies, and whether you prefer pasta or pizza. ' +
+  'If it rains, we will order in and eat in the big meeting room on the third floor instead.'
+$midText2 = 'Reminder for everyone working on the website this week. The new photos are in the shared folder, sorted by page. ' +
+  'Please replace the old banner on the home page first, then update the prices on the plans page. ' +
+  'Send me a link to the preview before Thursday evening, and I will check it on my phone and my laptop.'
 
 $streamBuild = App-Has '"stream_upload"'   # build-flags.json of a test build with the beta baked in
-Render-Speech @($longText, $longText2)
+Render-Speech @($longText, $longText2, $midText, $midText2)
 $len1 = (Get-Item (Speech-File $longText) -ErrorAction SilentlyContinue).Length
 $len2 = (Get-Item (Speech-File $longText2) -ErrorAction SilentlyContinue).Length
-Record INFO 'Long dictation speech' "WAV files of $len1 and $len2 bytes"
+$len3 = (Get-Item (Speech-File $midText) -ErrorAction SilentlyContinue).Length
+$len4 = (Get-Item (Speech-File $midText2) -ErrorAction SilentlyContinue).Length
+Record INFO 'Long dictation speech' "WAV files of $len1 and $len2 bytes; 20 s takes: $len3 and $len4 bytes"
 
 function Long-Dictation([string]$Name, [string]$Text) {   # sets $script:LdWait (ms) and $script:LdLine
   $log = App-Log
@@ -61,6 +70,11 @@ Long-Dictation 'Long dictation (over 30 s) types everything' $longText
 Record INFO 'Long dictation: keys released -> text' "$script:LdWait ms; $(Short $script:LdLine)"
 Judge-Upload 'Long dictation streams while recording' $script:LdLine
 
+# M1. A 20 s dictation on the runner's network (streams from 15 s).
+Long-Dictation '20 s dictation types everything' $midText
+Record INFO '20 s dictation: keys released -> text' "$script:LdWait ms; $(Short $script:LdLine)"
+Judge-Upload '20 s dictation streams while recording' $script:LdLine
+
 # L2. The same on a 1 Mbit/s uplink to the transcription server.
 $slowIps = @(Resolve-DnsName -Name 'proxy.tryblipai.com' -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress }) | Sort-Object -Unique
 if (-not $slowIps) {
@@ -78,6 +92,12 @@ if (-not $slowIps) {
   }
   Record INFO 'Uplink to proxy.tryblipai.com throttled to 1 Mbit/s (QoS policy)' ($made -join ', ')
   Long-Dictation 'Long dictation on a slow uplink types everything' $longText2
+  $slowLongWait = $script:LdWait; $slowLongLine = $script:LdLine
+  # M2. A 20 s dictation on the same slow uplink.
+  Long-Dictation '20 s dictation on a slow uplink types everything' $midText2
+  Record INFO 'Slow uplink, 20 s: keys released -> text' "$script:LdWait ms; $(Short $script:LdLine)"
+  Judge-Upload 'Slow uplink: 20 s dictation streams while recording' $script:LdLine
+  $script:LdWait = $slowLongWait; $script:LdLine = $slowLongLine
   Get-NetQosPolicy -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'blip-slow-*' } |
     ForEach-Object { Remove-NetQosPolicy -Name $_.Name -PolicyStore ActiveStore -Confirm:$false -ErrorAction SilentlyContinue }
   Record INFO 'Slow uplink: keys released -> text' "$script:LdWait ms; $(Short $script:LdLine)"

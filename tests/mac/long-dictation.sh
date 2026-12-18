@@ -1,13 +1,13 @@
 # Dot-sourced by run-app.sh after the cursor stage (signed in, TextEdit open).
 #
-# Long dictations (over 30 s), on the runner's own network and on a slow uplink.
-# Most dictations are short; a long one uploads about 32 KB of audio per second of
-# speech, and on a slow uplink that upload used to happen after the key release
+# Dictations over 15 s (about 20 s and 35 s), on the runner's own network and on a slow
+# uplink. Most dictations are short; a longer one uploads about 32 KB of audio per second
+# of speech, and on a slow uplink that upload used to happen after the key release
 # (customer, 2026-12: 198 s take, 2.2 s in the Worker, 21.6 s waiting).
-# Builds with the beta stream_upload baked in (0.5.12-stream.*) send the audio while it
-# is recorded; their [stt-timing] line then ends in upload=stream. Every other build
-# uploads at release (upload= missing), and the checks below are INFO for them, so the
-# same stage measures the baseline and the change.
+# Builds with the beta stream_upload baked in (0.5.12-stream.3 and later: from 15 s of
+# recording) send the audio while it is recorded; their [stt-timing] line then ends in
+# upload=stream. Every other build uploads at release (upload= missing), and the checks
+# below are INFO for them, so the same stage measures the baseline and the change.
 #
 # Slow uplink: pf + dummynet pace traffic to proxy.tryblipai.com at 1 Mbit/s for one
 # dictation, then the rules are removed (as 4g does for its block).
@@ -26,6 +26,13 @@ Every visitor can take two free books, and there will be a reading corner with m
 Please sign up for one shift on the shared sheet before Friday, and tell Maria if you can bring a folding table. \
 After the fair we will donate the remaining books to the hospital and the two schools nearby. \
 Thanks again for helping make this a great day for the neighborhood."
+# About 20 s each: past the 15 s mark where streaming starts, under 30 s.
+mid_text="Quick note about the team lunch on Friday. We booked a table for ten at the Italian place across the street, at half past twelve. \
+Please let me know by Wednesday if you have any allergies, and whether you prefer pasta or pizza. \
+If it rains, we will order in and eat in the big meeting room on the third floor instead."
+mid_text2="Reminder for everyone working on the website this week. The new photos are in the shared folder, sorted by page. \
+Please replace the old banner on the home page first, then update the prices on the plans page. \
+Send me a link to the preview before Thursday evening, and I will check it on my phone and my laptop."
 
 stream_build=0
 # build-flags.json of a test build with the beta baked in. (Not app_has: run-app.sh defines
@@ -68,12 +75,19 @@ judge_upload() {  # judge_upload CHECK LINE
 }
 
 if [ ! -f "$(speech_file "$long_text")" ]; then render_speech "$long_text" "$long_text2"; fi
-record INFO "Long dictation speech" "$(( $(speech_tenths "$(speech_file "$long_text")") / 10 )) s and $(( $(speech_tenths "$(speech_file "$long_text2")") / 10 )) s of speech"
+if [ ! -f "$(speech_file "$mid_text")" ]; then render_speech "$mid_text" "$mid_text2"; fi
+record INFO "Long dictation speech" "$(( $(speech_tenths "$(speech_file "$long_text")") / 10 )) s and $(( $(speech_tenths "$(speech_file "$long_text2")") / 10 )) s of speech; 20 s takes: $(( $(speech_tenths "$(speech_file "$mid_text")") / 10 )) s and $(( $(speech_tenths "$(speech_file "$mid_text2")") / 10 )) s"
 
 # L1. Long dictation on the runner's network.
 long_dictation "Long dictation (over 30 s) types everything" "$long_text"
 record INFO "Long dictation: key released → text" "${LD_WAIT} ms; $(cut -c1-220 <<< "$LD_LINE")"
 judge_upload "Long dictation streams while recording" "$LD_LINE"
+osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
+
+# M1. A 20 s dictation on the runner's network (streams from 15 s).
+long_dictation "20 s dictation types everything" "$mid_text"
+record INFO "20 s dictation: key released → text" "${LD_WAIT} ms; $(cut -c1-220 <<< "$LD_LINE")"
+judge_upload "20 s dictation streams while recording" "$LD_LINE"
 osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
 
 # L2. The same on a 1 Mbit/s uplink to the transcription server.
@@ -94,9 +108,17 @@ else
   shaped=$(sudo pfctl -a blip-slow -s dummynet 2>/dev/null | head -n 2 | tr '\n' ' ')
   record INFO "Uplink to proxy.tryblipai.com paced at 1 Mbit/s" "${shaped:-no dummynet rule shown: $(head -c 200 "$OUT/pf-slow.txt")}"
   long_dictation "Long dictation on a slow uplink types everything" "$long_text2"
+  slow_long_wait=$LD_WAIT; slow_long_line=$LD_LINE
+  osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
+  # M2. A 20 s dictation on the same slow uplink.
+  long_dictation "20 s dictation on a slow uplink types everything" "$mid_text2"
+  slow_mid_wait=$LD_WAIT; slow_mid_line=$LD_LINE
   sudo pfctl -a blip-slow -F all > /dev/null 2>&1
   sudo dnctl -q flush > /dev/null 2>&1
   sudo pfctl -f /etc/pf.conf > /dev/null 2>&1
+  record INFO "Slow uplink, 20 s: key released → text" "${slow_mid_wait} ms; $(cut -c1-220 <<< "$slow_mid_line")"
+  judge_upload "Slow uplink: 20 s dictation streams while recording" "$slow_mid_line"
+  LD_WAIT=$slow_long_wait; LD_LINE=$slow_long_line
   record INFO "Slow uplink: key released → text" "${LD_WAIT} ms; $(cut -c1-220 <<< "$LD_LINE")"
   # How slow the upload really was: batch = up KB over (client − worker) ms.
   rate=$(python3 - "$LD_LINE" << 'PY'
