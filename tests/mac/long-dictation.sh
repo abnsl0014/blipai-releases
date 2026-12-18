@@ -28,7 +28,9 @@ After the fair we will donate the remaining books to the hospital and the two sc
 Thanks again for helping make this a great day for the neighborhood."
 
 stream_build=0
-app_has '"stream_upload"' && stream_build=1   # build-flags.json of a test build with the beta baked in
+# build-flags.json of a test build with the beta baked in. (Not app_has: run-app.sh defines
+# that after this stage.)
+grep -qaF '"stream_upload"' "$APP/Contents/Resources/app.asar" 2>/dev/null && stream_build=1
 
 speak_long() {  # speak_long "text" → plays it into BlackHole 2ch (a long phrase: time limit from its length)
   [ -s "$(speech_file "$1")" ] || render_speech "$1"
