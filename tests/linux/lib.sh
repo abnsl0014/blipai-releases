@@ -113,8 +113,8 @@ video_start() {  # video_start NAME
   mkdir -p "$RUNNER_TEMP/private-video" "$OUT/video"
   VIDEO_NAME="$1"; VIDEO_FILE="$RUNNER_TEMP/private-video/$1.mp4"
   ffmpeg -nostdin -loglevel warning -y \
-    -f x11grab -framerate 15 -video_size 1280x800 -draw_mouse 0 -i "$DISPLAY" \
-    -f pulse -i voice.monitor \
+    -thread_queue_size 512 -f x11grab -framerate 15 -video_size 1280x800 -draw_mouse 0 -i "$DISPLAY" \
+    -thread_queue_size 512 -f pulse -i voice.monitor \
     -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart \
     "$VIDEO_FILE" > "$OUT/video/ffmpeg-$1.log" 2>&1 < /dev/null &
   VIDEO_PID=$!
