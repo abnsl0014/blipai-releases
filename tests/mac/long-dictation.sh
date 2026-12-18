@@ -39,33 +39,53 @@ stream_build=0
 # that after this stage.)
 grep -qaF '"stream_upload"' "$APP/Contents/Resources/app.asar" 2>/dev/null && stream_build=1
 
-speak_long() {  # speak_long "text" → plays it into BlackHole 2ch (a long phrase: time limit from its length)
+speak_long() {  # speak_long "text" → plays it into BlackHole 2ch (a long phrase: time limit from its length); fails if sox failed or hung
   [ -s "$(speech_file "$1")" ] || render_speech "$1"
   local f secs; f=$(speech_file "$1"); secs=$(( $(speech_tenths "$f") / 10 + 15 ))
-  with_timeout "$secs" sox -q "$f" -t coreaudio "BlackHole 2ch" || echo "$(date -u +%T) sox long phrase failed or hung" >> "$OUT/sox-retries.txt"
+  with_timeout "$secs" sox -q "$f" -t coreaudio "BlackHole 2ch" && return 0
+  echo "$(date -u +%T) sox long phrase failed or hung: ${1:0:60}" >> "$OUT/sox-retries.txt"
+  return 1
 }
 
-long_dictation() {  # long_dictation NAME TEXT → judges it; sets LD_WAIT (release→text ms) and LD_LINE ([stt-timing])
-  local name="$1" text="$2" t0 t1 typed
-  local lines_before; lines_before=$(wc -l < "$(app_log)" 2>/dev/null || echo 0)
-  focus_textedit
-  "$KEYS" down fn
-  sleep 0.6
-  speak_long "$text"
-  sleep 0.8
-  "$KEYS" up fn
-  t0=$(now_ms)
-  typed=$(wait_text 90)
-  t1=$(now_ms)
-  judge "$name" "$text" "$typed" 80
-  LD_LINE=$(tail -n +"$((lines_before + 1))" "$(app_log)" 2>/dev/null | grep -a '\[stt-timing\] client=' | tail -n 1 | sed 's/.*\[stt-timing\] //')
-  if [ -n "$typed" ]; then LD_WAIT=$((t1 - t0 - 2000)); else LD_WAIT=-; fi
+long_dictation() {  # long_dictation NAME TEXT → judges it; sets LD_WAIT (release→text ms) and LD_LINE ([stt-timing], or "SKIPPED")
+  local name="$1" text="$2" t0 t1 typed try lines_before
+  # sox now and then hangs opening BlackHole and plays nothing for its whole time limit
+  # (speak_to in lib.sh). In a long take the app then hears 50 s of silence, says so
+  # ([mic-problem] kind=no-signal) and types nothing: correct, but it read as a FAIL of the
+  # app (macos-15-intel, run 50381590705). Such a take tests the runner: play it once more,
+  # and if sox hangs again, SKIP the take instead of judging it.
+  for try in 1 2; do
+    lines_before=$(wc -l < "$(app_log)" 2>/dev/null || echo 0)
+    focus_textedit
+    "$KEYS" down fn
+    sleep 0.6
+    if speak_long "$text"; then
+      sleep 0.8
+      "$KEYS" up fn
+      t0=$(now_ms)
+      typed=$(wait_text 90)
+      t1=$(now_ms)
+      judge "$name" "$text" "$typed" 80
+      LD_LINE=$(tail -n +"$((lines_before + 1))" "$(app_log)" 2>/dev/null | grep -a '\[stt-timing\] client=' | tail -n 1 | sed 's/.*\[stt-timing\] //')
+      if [ -n "$typed" ]; then LD_WAIT=$((t1 - t0 - 2000)); else LD_WAIT=-; fi
+      return 0
+    fi
+    "$KEYS" up fn
+    # Let the app finish with the silent take (it shows its no-signal notice), then clear
+    # whatever it may have typed.
+    sleep 8
+    osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
+  done
+  record SKIP "$name" "the runner's sox hung twice and played nothing into BlackHole, so the app heard silence (see sox-retries.txt)"
+  LD_LINE=SKIPPED; LD_WAIT=-
 }
 
 upload_of() { grep -o 'upload=[^ ]*' <<< "$1" | head -n 1 | sed 's/upload=//'; }
 judge_upload() {  # judge_upload CHECK LINE
   local up; up=$(upload_of "$2")
-  if [ "$stream_build" = 1 ]; then
+  if [ "$2" = SKIPPED ]; then
+    record SKIP "$1" "the take was skipped (the runner's sox hung)"
+  elif [ "$stream_build" = 1 ]; then
     if [ "$up" = stream ]; then record PASS "$1" "upload=stream: $(grep -o 'sent=[^ ]* atRelease=[^ ]*' <<< "$2")"
     elif [ -n "$2" ]; then record FAIL "$1" "upload=${up:-batch} (expected stream); line: $(cut -c1-200 <<< "$2")"
     else record FAIL "$1" "no [stt-timing] line for this dictation"; fi
