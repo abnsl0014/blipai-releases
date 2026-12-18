@@ -41,17 +41,38 @@ ptt_long() {  # ptt_long "text": hold Ctrl+Super, play a long phrase, release (t
   RELEASED_AT=$(date +%s%3N)
 }
 
-long_dictation() {  # long_dictation NAME TEXT → judges it; sets LD_WAIT (release→text ms) and LD_LINE ([stt-timing])
-  local name="$1" text="$2" typed t1 log lines_before
+# On Linux the app types the text key by key, so 600 characters take several seconds to
+# arrive. wait_text (2 s after the first character) would read a part of it, and the next
+# take's clear would race the rest. This waits for the box to stop changing.
+wait_typed() {  # wait_typed SECONDS → prints the box's text once it has been unchanged for 2 s; sets FIRST_TEXT_AT
+  local deadline=$(( $(date +%s) + ${1:-30} )) last="" cur same=0
+  FIRST_TEXT_AT=""
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if target_has_text; then
+      [ -n "$FIRST_TEXT_AT" ] || FIRST_TEXT_AT=$(now_ms)
+      cur=$(target_text | md5sum)
+      if [ "$cur" = "$last" ]; then
+        same=$((same + 1))
+        if [ "$same" -ge 8 ]; then target_text; return 0; fi
+      else same=0; last=$cur; fi
+    fi
+    sleep 0.25
+  done
+  target_has_text && { target_text; return 0; }
+  return 1
+}
+
+long_dictation() {  # long_dictation NAME TEXT → judges it; sets LD_WAIT (release→first text, ms) and LD_LINE ([stt-timing])
+  local name="$1" text="$2" typed log lines_before
   log=$(app_log); lines_before=$( [ -n "$log" ] && wc -l < "$log" || echo 0)
   focus_target
   ptt_long "$text"
-  typed=$(wait_text 90)
-  t1=$(now_ms)
+  wait_typed 120 > "$RUNNER_TEMP/long-typed.txt"   # not in $(...): FIRST_TEXT_AT must reach this shell
+  typed=$(cat "$RUNNER_TEMP/long-typed.txt")
   judge "$name" "$text" "$typed" 80
   log=$(app_log)
   LD_LINE=$( [ -n "$log" ] && tail -n +"$((lines_before + 1))" "$log" | grep -a '\[stt-timing\] client=' | tail -n 1 | sed 's/.*\[stt-timing\] //')
-  if [ -n "$typed" ]; then LD_WAIT=$((t1 - RELEASED_AT - 2000)); else LD_WAIT=-; fi   # wait_text waits 2 s once text shows
+  if [ -n "$FIRST_TEXT_AT" ]; then LD_WAIT=$((FIRST_TEXT_AT - RELEASED_AT)); else LD_WAIT=-; fi
 }
 
 upload_of() { grep -o 'upload=[^ ]*' <<< "$1" | head -n 1 | sed 's/upload=//'; }
