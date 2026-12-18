@@ -227,6 +227,7 @@ else record FAIL "Relaunches signed in" "the app exited: $(grep -v Fontconfig "$
 ui_dump home
 
 # --- 4. Dictation -------------------------------------------------------------------
+video_start dictation   # lib.sh: only with VIDEO_PUBKEY, on one X11 job
 # 4a. Push-to-talk.
 phrase="The quick brown fox jumps over the lazy dog near the river bank."
 focus_target
@@ -323,6 +324,7 @@ record SKIP "Dictates after the speakers or default mic change" "tested on Mac; 
 record SKIP "First dictation after waking from sleep" "a runner can't sleep and wake; check by hand"
 record SKIP "Real Bluetooth or USB mic plugged in or out" "no such hardware on a runner"
 
+video_stop
 # 4f. Failed transcription: a "Missed" item with Save audio and Retry.
 if app_has 'data-missed-action'; then
   ips=$( (getent ahosts proxy.tryblipai.com; getent ahosts api.groq.com) | awk '{print $1}' | sort -u | xargs)

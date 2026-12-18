@@ -90,6 +90,7 @@ judge_upload() {  # judge_upload CHECK LINE
 render_speech "$long_text" "$long_text2" "$mid_text" "$mid_text2"
 record INFO "Long dictation speech" "$(wav_seconds "$(speech_file "$long_text")") s and $(wav_seconds "$(speech_file "$long_text2")") s of speech; 20 s takes: $(wav_seconds "$(speech_file "$mid_text")") s and $(wav_seconds "$(speech_file "$mid_text2")") s"
 
+video_start long-dictation
 # L1. Long dictation on the runner's network.
 long_dictation "Long dictation (over 30 s) types everything" "$long_text"
 record INFO "Long dictation: key released → text" "${LD_WAIT} ms; $(cut -c1-220 <<< "$LD_LINE")"
@@ -99,6 +100,7 @@ judge_upload "Long dictation streams while recording" "$LD_LINE"
 long_dictation "20 s dictation types everything" "$mid_text"
 record INFO "20 s dictation: key released → text" "${LD_WAIT} ms; $(cut -c1-220 <<< "$LD_LINE")"
 judge_upload "20 s dictation streams while recording" "$LD_LINE"
+video_stop
 
 # L2 + M2. The same on a 1 Mbit/s uplink to the transcription server.
 slow_ips=$(getent ahostsv4 proxy.tryblipai.com 2>/dev/null | awk '{print $1}' | sort -u | xargs)
