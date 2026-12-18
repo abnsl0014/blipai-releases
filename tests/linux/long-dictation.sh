@@ -109,8 +109,21 @@ else
     [ "$tc_ok" = 1 ] && { sudo -n tc filter add dev "$dev" parent 1:0 protocol ipv6 prio 2 u32 match ip6 dst "$ip/128" flowid 1:3 >> "$OUT/tc-slow.txt" 2>&1 || tc_ok=0; }
   done
   shaped=$(sudo -n tc -s qdisc show dev "$dev" 2>/dev/null | grep -m1 tbf)
+  # Is the paced path alive? (On a Mac runner the pacer once dropped every packet to the proxy,
+  # which read as an app failure.) Any HTTP answer from a fresh curl POST, 401 included, will do.
+  pr=""
+  if [ "$tc_ok" = 1 ] && [ -n "$shaped" ]; then
+    head -c 131072 /dev/zero > "$OUT/probe.bin"
+    pr=$(curl -s -o /dev/null -w '%{http_code} in %{time_total}s' --max-time 15 -X POST \
+           --data-binary @"$OUT/probe.bin" https://proxy.tryblipai.com/ping 2> /dev/null || true)
+    rm -f "$OUT/probe.bin"
+    record INFO "Slow uplink: path check (curl POST /ping, 128 KB)" "${pr:-curl not available}"
+  fi
   if [ "$tc_ok" != 1 ] || [ -z "$shaped" ]; then
     record SKIP "Long dictation on a slow uplink (1 Mbit/s)" "tc couldn't pace $dev here: $(head -c 200 "$OUT/tc-slow.txt" | tr '\n' ' ')"
+    sudo -n tc qdisc del dev "$dev" root > /dev/null 2>&1
+  elif [ "${pr%% *}" = 000 ]; then
+    record SKIP "Long dictation on a slow uplink (1 Mbit/s)" "the paced path to proxy.tryblipai.com answered nothing (curl: $pr), so the slow-uplink takes would test the runner, not the app"
     sudo -n tc qdisc del dev "$dev" root > /dev/null 2>&1
   else
     record INFO "Uplink to proxy.tryblipai.com paced at 1 Mbit/s" "$dev: $shaped; to $slow_ips $slow_ips6"

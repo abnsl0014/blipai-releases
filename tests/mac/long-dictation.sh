@@ -107,15 +107,37 @@ else
   sudo pfctl -a blip-slow -f "$RUNNER_TEMP/pf-slow-anchor.conf" > "$OUT/pf-slow.txt" 2>&1
   shaped=$(sudo pfctl -a blip-slow -s dummynet 2>/dev/null | head -n 2 | tr '\n' ' ')
   record INFO "Uplink to proxy.tryblipai.com paced at 1 Mbit/s" "${shaped:-no dummynet rule shown: $(head -c 200 "$OUT/pf-slow.txt")}"
-  long_dictation "Long dictation on a slow uplink types everything" "$long_text2"
-  slow_long_wait=$LD_WAIT; slow_long_line=$LD_LINE
-  osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
-  # M2. A 20 s dictation on the same slow uplink.
-  long_dictation "20 s dictation on a slow uplink types everything" "$mid_text2"
-  slow_mid_wait=$LD_WAIT; slow_mid_line=$LD_LINE
+  # Is the paced path alive? On one Intel run (2026-12-18) the pipe dropped every packet to the
+  # proxy for the whole take: the app's own keep-alive pings stopped as well, and a fresh
+  # connection timed out. That read as an app failure. A fresh curl POST tells the two apart
+  # before the app is asked; any HTTP answer (401 without a token) means the path works.
+  head -c 131072 /dev/zero > "$RUNNER_TEMP/probe.bin"
+  probe() { curl -s -o /dev/null -w '%{http_code} in %{time_total}s' --max-time 15 -X POST \
+              --data-binary @"$RUNNER_TEMP/probe.bin" https://proxy.tryblipai.com/ping 2> /dev/null || true; }
+  pr=$(probe); code=${pr%% *}
+  if [ "$code" = 000 ]; then
+    # Once more with the pipe and the rule loaded afresh.
+    sudo dnctl -q flush > /dev/null 2>&1; sudo dnctl pipe 1 config bw 1Mbit/s > /dev/null 2>&1
+    sudo pfctl -a blip-slow -f "$RUNNER_TEMP/pf-slow-anchor.conf" >> "$OUT/pf-slow.txt" 2>&1
+    pr2=$(probe); code=${pr2%% *}; pr="$pr; again: $pr2"
+  fi
+  if [ "$code" = 000 ]; then slow_ok=0; else slow_ok=1; fi
+  record INFO "Slow uplink: path check (curl POST /ping, 128 KB)" "$pr"
+  if [ "$slow_ok" = 1 ]; then
+    long_dictation "Long dictation on a slow uplink types everything" "$long_text2"
+    slow_long_wait=$LD_WAIT; slow_long_line=$LD_LINE
+    osa -e 'tell application "TextEdit" to set text of document 1 to ""' > /dev/null 2>&1 || true
+    # M2. A 20 s dictation on the same slow uplink.
+    long_dictation "20 s dictation on a slow uplink types everything" "$mid_text2"
+    slow_mid_wait=$LD_WAIT; slow_mid_line=$LD_LINE
+  fi
   sudo pfctl -a blip-slow -F all > /dev/null 2>&1
   sudo dnctl -q flush > /dev/null 2>&1
   sudo pfctl -f /etc/pf.conf > /dev/null 2>&1
+fi
+if [ -n "$slow_ips" ] && [ "$slow_ok" = 0 ]; then
+  record SKIP "Long dictation on a slow uplink (1 Mbit/s)" "the runner's paced path to proxy.tryblipai.com answered nothing (curl: $pr), so the slow-uplink takes would test the runner, not the app"
+elif [ -n "$slow_ips" ]; then
   record INFO "Slow uplink, 20 s: key released → text" "${slow_mid_wait} ms; $(cut -c1-220 <<< "$slow_mid_line")"
   judge_upload "Slow uplink: 20 s dictation streams while recording" "$slow_mid_line"
   LD_WAIT=$slow_long_wait; LD_LINE=$slow_long_line
