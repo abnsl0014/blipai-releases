@@ -7,6 +7,8 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/lib.sh"
 sudo modprobe uinput 2> /dev/null || true
+# The slow-uplink stage (long-dictation.sh) paces with tc; a container can't load modules.
+sudo modprobe -a sch_prio sch_tbf cls_u32 2> /dev/null || true
 
 if [ -z "${IMAGE:-}" ]; then
   sudo --preserve-env=RUNNER_TEMP,DESKTOP,MEETING TEST_USER="$(id -un)" bash "$here/setup-runner.sh" || exit 1
