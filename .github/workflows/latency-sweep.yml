@@ -94,7 +94,7 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh
@@ -116,7 +116,7 @@ jobs:
         run: ./tests/windows/install-app.ps1
 
       - name: Sweep
-        timeout-minutes: 40
+        timeout-minutes: 70
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}

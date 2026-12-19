@@ -11,8 +11,9 @@
 # Settings (env read by the app's fused-stream-upload.js):
 #   batch      BLIP_STREAM_UPLOAD=0
 #   stream-N   BLIP_STREAM_UPLOAD=1, BLIP_STREAM_UPLOAD_AFTER_MS=N
-# Profile: fast only (the runner's own network). Windows has no built-in shaper like the
-# Mac's dummynet, so the slow-network comparison is the Mac job's.
+# Profiles (PROFILES, default "fast slow"): fast is the runner's own network; slow throttles
+# the upload to proxy.tryblipai.com to 1 Mbit/s with a Policy-based QoS rule (as the
+# long-dictation stage does). Unlike the Mac's dummynet it adds no round-trip delay.
 #
 # Inputs (env): SETTINGS (default "batch 100 200 300 500 1000"), REPS (3)
 . "$PSScriptRoot/../windows/lib.ps1"
@@ -47,6 +48,13 @@ if (Select-String -Path $RESULTS -Pattern "^FAIL`tVirtual microphone carries spe
   Record FAIL 'Sweep' "not run: this runner's virtual mic heard nothing (see 'Virtual microphone carries speech')"
   exit 0
 }
+
+# One virtual cable: whatever plays on the default output comes back on the mic. As in
+# run-app.ps1, before the first launch turn off "mute system audio while dictating" (it
+# silences the test's voice) and the sound effects (the start chime would reach the mic).
+$seedDir = Join-Path $env:APPDATA 'Blip-AI'
+New-Item -ItemType Directory -Force -Path $seedDir | Out-Null
+'{"muteSystemAudioDuringDictation": false, "muteSoundEffects": true}' | Set-Content -Path (Join-Path $seedDir 'config.json') -Encoding utf8
 
 # --- Sign in (as tests/windows/run-app.ps1 does) ---------------------------------------
 if (-not $env:BLIP_TEST_EMAIL -or -not $env:BLIP_TEST_PASSWORD) {
@@ -98,15 +106,45 @@ function Dictate([string]$NetProfile, [string]$Setting, [string]$Phrase, [int]$W
   Start-Sleep -Milliseconds 1500
 }
 
-foreach ($s in $SETTINGS) {
-  if ($s -eq 'batch') { $setting = 'batch'; $vars = @{ BLIP_STREAM_UPLOAD = '0' } }
-  else { $setting = "stream-$s"; $vars = @{ BLIP_STREAM_UPLOAD = '1'; BLIP_STREAM_UPLOAD_AFTER_MS = $s } }
-  if (-not (Launch-With $vars)) { Record FAIL "Launch: fast / $setting" "the app didn't start"; continue }
-  Dictate 'fast' $setting 'medium' 1   # warm-up, not counted
-  foreach ($rep in 1..$REPS) {
-    foreach ($p in 'short', 'medium', 'long') { Dictate 'fast' $setting $p 0 }
+$PROXY_HOST = 'proxy.tryblipai.com'
+$PROFILES = if ($env:PROFILES) { -split $env:PROFILES } else { @('fast', 'slow') }
+function Shape-Off {
+  Get-NetQosPolicy -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'blip-lat-*' } |
+    ForEach-Object { Remove-NetQosPolicy -Name $_.Name -PolicyStore ActiveStore -Confirm:$false -ErrorAction SilentlyContinue }
+}
+function Shape-On {
+  $ips = @(Resolve-DnsName -Name $PROXY_HOST -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress }) | Sort-Object -Unique
+  $i = 0
+  foreach ($ip in $ips) {
+    $i++
+    $prefix = if ($ip -match ':') { "$ip/128" } else { "$ip/32" }
+    try {
+      New-NetQosPolicy -Name "blip-lat-$i" -IPDstPrefixMatchCondition $prefix -IPProtocolMatchCondition TCP `
+        -ThrottleRateActionBitsPerSecond 1000000 -PolicyStore ActiveStore -ErrorAction Stop | Out-Null
+      $prefix
+    } catch { }
   }
-  Write-Host "done: fast / $setting"
+}
+
+foreach ($prof in $PROFILES) {
+  if ($prof -eq 'slow') {
+    $made = @(Shape-On)
+    if (-not $made.Count) { Record WARN 'Network profile: slow' "no QoS throttle could be set on ${PROXY_HOST}: skipped"; continue }
+    Record INFO 'Network profile: slow' "upload to $PROXY_HOST throttled to 1 Mbit/s (QoS policy on $($made -join ', ')); no added delay"
+  } else {
+    Record INFO 'Network profile: fast' "the runner's own network"
+  }
+  foreach ($s in $SETTINGS) {
+    if ($s -eq 'batch') { $setting = 'batch'; $vars = @{ BLIP_STREAM_UPLOAD = '0' } }
+    else { $setting = "stream-$s"; $vars = @{ BLIP_STREAM_UPLOAD = '1'; BLIP_STREAM_UPLOAD_AFTER_MS = $s } }
+    if (-not (Launch-With $vars)) { Record FAIL "Launch: $prof / $setting" "the app didn't start"; continue }
+    Dictate $prof $setting 'medium' 1   # warm-up, not counted
+    foreach ($rep in 1..$REPS) {
+      foreach ($p in 'short', 'medium', 'long') { Dictate $prof $setting $p 0 }
+    }
+    Write-Host "done: $prof / $setting"
+  }
+  if ($prof -eq 'slow') { Shape-Off }
 }
 Stop-App | Out-Null
 try { Invoke-RestMethod -Method Post -Uri "$SUPABASE_URL/auth/v1/logout?scope=local" -TimeoutSec 30 -Headers @{ apikey = $SUPABASE_KEY; Authorization = "Bearer $access" } | Out-Null } catch { }
@@ -122,4 +160,5 @@ Select-String -Path $log -Pattern '\[(stt|paste)-timing\]|\[stream-upload\]' | F
 python (Join-Path $PSScriptRoot 'summarize.py') (Join-Path $LAT 'records-windows.jsonl') | Set-Content (Join-Path $LAT 'summary-windows.md') -Encoding utf8
 "## Latency sweep: Blip $env:TAG on $platform`n" | Add-Content $env:GITHUB_STEP_SUMMARY
 Get-Content (Join-Path $LAT 'summary-windows.md') -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
-Record INFO 'Sweep' "$parse"
+if ("$parse" -match ' 0 with a paste') { Record FAIL 'Sweep' "${parse}: no dictation typed anything (is the voice reaching the app's mic?)" }
+else { Record INFO 'Sweep' "$parse" }
