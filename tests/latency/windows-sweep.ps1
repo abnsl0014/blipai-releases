@@ -36,12 +36,12 @@ function Key-Server-Processes {
 function Key-Server-Running { [bool](Key-Server-Processes | Where-Object { $_.Name -match 'key' }) }
 function Signed-In { [bool](Config-Value 'authToken') }
 
-$PHRASE = [ordered]@{
+$PHRASES = [ordered]@{
   short  = 'Sounds good, see you tomorrow.'
   medium = 'Please send the quarterly report to the whole team before Friday afternoon.'
   long   = 'I looked at the numbers again this morning, and I think we should move the launch to next Thursday so the team has time to fix the last few bugs.'
 }
-Render-Speech @($PHRASE.Values)
+Render-Speech @($PHRASES.Values)
 
 if (Select-String -Path $RESULTS -Pattern "^FAIL`tVirtual microphone carries speech" -Quiet) {
   Record FAIL 'Sweep' "not run: this runner's virtual mic heard nothing (see 'Virtual microphone carries speech')"
@@ -88,7 +88,7 @@ function Dictate([string]$NetProfile, [string]$Setting, [string]$Phrase, [int]$W
   Focus-Target
   W keys down ctrl | Out-Null; W keys down win | Out-Null
   Start-Sleep -Milliseconds 600
-  Speak $PHRASE[$Phrase]
+  Speak $PHRASES[$Phrase]
   Start-Sleep -Milliseconds 800
   W keys up win | Out-Null
   $released = Now-Ms   # releasing Win ends the Ctrl+Win chord
