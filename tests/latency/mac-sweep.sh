@@ -113,7 +113,9 @@ PY
 fi
 
 # --- Network shaping (pf + dummynet, the engine behind Network Link Conditioner) -------
-PF_ANCHOR="com.apple/250.BlipLatency"
+# The runner's pf has no main ruleset loaded, so rules in Apple's anchors are never consulted.
+# Load a main ruleset of our own (the runner is thrown away afterwards; shape_off restores
+# /etc/pf.conf anyway). UDP too: Chromium can reach Cloudflare over HTTP/3.
 PF_TOKEN=""
 connect_ms() {  # median TCP connect time to the Worker over 5 tries
   for i in 1 2 3 4 5; do curl -o /dev/null -s --max-time 10 -w '%{time_connect}\n' "https://$PROXY_HOST/cdn-cgi/trace"; done \
@@ -121,17 +123,17 @@ connect_ms() {  # median TCP connect time to the Worker over 5 tries
 }
 shape_on() {
   local ips
-  ips=$( { dig +short A "$PROXY_HOST"; dig +short AAAA "$PROXY_HOST"; } | grep -E '^[0-9a-f.:]+$' | paste -sd, -)
+  ips=$( { dig +short A "$PROXY_HOST"; dig +short AAAA "$PROXY_HOST"; } | grep -E '^[0-9a-f.:]+$' | paste -sd' ' -)
   [ -n "$ips" ] || { echo "no addresses for $PROXY_HOST"; return 1; }
   sudo dnctl pipe 1 config bw 1Mbit/s delay 60
   sudo dnctl pipe 2 config bw 20Mbit/s delay 60
-  printf 'table <blipworker> { %s }\ndummynet out proto tcp from any to <blipworker> port 443 pipe 1\ndummynet in proto tcp from <blipworker> port 443 to any pipe 2\n' "${ips//,/ }" \
-    | sudo pfctl -a "$PF_ANCHOR" -f - 2>&1
   PF_TOKEN=$(sudo pfctl -E 2>&1 | sed -n 's/.*Token : \([0-9]*\).*/\1/p')
-  echo "shaped $ips (pf token ${PF_TOKEN:-none})"
+  printf 'table <blipworker> { %s }\ndummynet out proto { tcp udp } from any to <blipworker> port 443 pipe 1\ndummynet in proto { tcp udp } from <blipworker> port 443 to any pipe 2\npass all\n' "$ips" \
+    | sudo pfctl -f - 2>&1 | grep -v 'flushing of rules\|ALTQ\|^No ALTQ' || true
+  echo "shaped $ips (pf token ${PF_TOKEN:-none}); rules: $(sudo pfctl -s dummynet 2>/dev/null | tr '\n' ' ')"
 }
 shape_off() {
-  sudo pfctl -a "$PF_ANCHOR" -F all > /dev/null 2>&1 || true
+  sudo pfctl -f /etc/pf.conf > /dev/null 2>&1 || true
   sudo dnctl -q flush > /dev/null 2>&1 || true
   [ -n "$PF_TOKEN" ] && sudo pfctl -X "$PF_TOKEN" > /dev/null 2>&1 || true
   PF_TOKEN=""
