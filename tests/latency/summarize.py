@@ -8,6 +8,8 @@ One row per platform, network profile and setting. Warm-up dictations are left o
   answer              : median client= (upload + the Worker's answer), net=, stt=, llm=
   uploads             : how the audio went up (stream / batch / stream-fallback:<why>)
 """
+import sys as _sys
+_sys.stdout.reconfigure(encoding='utf-8')
 import collections
 import json
 import statistics

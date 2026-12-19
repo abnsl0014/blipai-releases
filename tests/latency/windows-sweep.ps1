@@ -16,6 +16,9 @@
 #
 # Inputs (env): SETTINGS (default "batch 100 200 300 500 1000"), REPS (3)
 . "$PSScriptRoot/../windows/lib.ps1"
+# Python writes UTF-8 (the table has arrows); read its output as UTF-8, not the console code page.
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$env:PYTHONIOENCODING = 'utf-8'
 $LAT = Join-Path $OUT 'latency'
 New-Item -ItemType Directory -Force -Path $LAT | Out-Null
 $RELEASES = Join-Path $LAT 'releases.tsv'
@@ -76,8 +79,9 @@ function Launch-With([hashtable]$Vars) {
   foreach ($k in $Vars.Keys) { Set-Item -Path "env:$k" -Value $Vars[$k] }   # the app inherits this process's environment
   Start-Process -FilePath $env:APP_EXE | Out-Null
   if (-not (Wait-Until 30 { App-Running })) { return $false }
-  if (-not (Wait-Until 30 { Key-Server-Running })) { return $false }
-  Start-Sleep -Seconds 10   # windows, mic prewarm and the connection warm-up settle
+  # The release test doesn't require the key-listener helper by name either: the shortcut
+  # working (text arriving) is what shows keys reach the app.
+  Start-Sleep -Seconds 15   # windows, key listener, mic prewarm and the connection warm-up settle
   return $true
 }
 function Dictate([string]$NetProfile, [string]$Setting, [string]$Phrase, [int]$Warmup) {
@@ -97,7 +101,7 @@ function Dictate([string]$NetProfile, [string]$Setting, [string]$Phrase, [int]$W
 foreach ($s in $SETTINGS) {
   if ($s -eq 'batch') { $setting = 'batch'; $vars = @{ BLIP_STREAM_UPLOAD = '0' } }
   else { $setting = "stream-$s"; $vars = @{ BLIP_STREAM_UPLOAD = '1'; BLIP_STREAM_UPLOAD_AFTER_MS = $s } }
-  if (-not (Launch-With $vars)) { Record FAIL "Launch: fast / $setting" "the app or its key listener didn't start"; continue }
+  if (-not (Launch-With $vars)) { Record FAIL "Launch: fast / $setting" "the app didn't start"; continue }
   Dictate 'fast' $setting 'medium' 1   # warm-up, not counted
   foreach ($rep in 1..$REPS) {
     foreach ($p in 'short', 'medium', 'long') { Dictate 'fast' $setting $p 0 }
@@ -117,5 +121,5 @@ Write-Host $parse
 Select-String -Path $log -Pattern '\[(stt|paste)-timing\]|\[stream-upload\]' | ForEach-Object { $_.Line } | Set-Content (Join-Path $LAT 'timing-lines.txt') -Encoding utf8
 python (Join-Path $PSScriptRoot 'summarize.py') (Join-Path $LAT 'records-windows.jsonl') | Set-Content (Join-Path $LAT 'summary-windows.md') -Encoding utf8
 "## Latency sweep: Blip $env:TAG on $platform`n" | Add-Content $env:GITHUB_STEP_SUMMARY
-Get-Content (Join-Path $LAT 'summary-windows.md') | Add-Content $env:GITHUB_STEP_SUMMARY
+Get-Content (Join-Path $LAT 'summary-windows.md') -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
 Record INFO 'Sweep' "$parse"
