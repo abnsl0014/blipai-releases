@@ -1,0 +1,156 @@
+# When should a dictation start streaming its audio? Installs a Blip release on a Mac and a
+# Windows runner (the release tests' own setup, install and sign-in steps), then dictates with
+# each setting: no streaming (today's upload after release) and streaming from 100, 200, 300,
+# 500 and 1000 ms of recording. The Mac job also repeats every setting on a shaped slow link
+# (1 Mbit/s up, +120 ms round trip). Times come from the app's own [stt-timing] and
+# [paste-timing] log lines; only timings are uploaded. Scripts: tests/latency/.
+#
+# Runs by hand (Actions → "Latency sweep" → Run workflow, once this file is on the default
+# branch) or on a push that changes the sweep, from any branch.
+name: Latency sweep
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test (drafts work). Empty = the latest published release."
+        required: false
+        default: ""
+      settings:
+        description: "Settings to compare: 'batch' and/or stream start delays in ms."
+        required: false
+        default: "batch 100 200 300 500 1000"
+      reps:
+        description: "How many times each phrase (short, medium, long) is dictated per setting."
+        required: false
+        default: "3"
+      mac_profiles:
+        description: "Mac network profiles: fast (the runner's own) and/or slow (shaped)."
+        required: false
+        default: "fast slow"
+  push:
+    paths:
+      - "tests/latency/**"
+      - ".github/workflows/latency-sweep.yml"
+
+permissions:
+  # Write only because GitHub lists draft releases only to tokens that can push.
+  contents: write
+
+concurrency:
+  group: latency-sweep
+  cancel-in-progress: false
+
+env:
+  SETTINGS: ${{ inputs.settings || 'batch 100 200 300 500 1000' }}
+  REPS: ${{ inputs.reps || '3' }}
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up the runner (virtual mic, keyboard tool, Fn key, TextEdit)
+        run: bash tests/mac/setup-runner.sh
+
+      - name: Pick the release and download its Mac files
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: bash tests/mac/select-release.sh
+
+      - name: Install from the DMG
+        run: bash tests/mac/install-app.sh
+
+      - name: Grant the app's macOS permissions
+        run: bash tests/mac/grant-permissions.sh
+
+      - name: Sweep
+        timeout-minutes: 55
+        env:
+          BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
+          BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
+          PROFILES: ${{ inputs.mac_profiles || 'fast slow' }}
+        run: bash tests/latency/mac-sweep.sh
+
+      - name: Checks
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/blip-test/results.tsv" "$RUNNER_TEMP/blip-test/latency/results.tsv" 2>/dev/null || true
+          { echo; echo "<details><summary>Checks</summary>"; echo; sed 's/\t/ · /g' "$RUNNER_TEMP/blip-test/results.tsv"; echo "</details>"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latency-mac
+          path: ${{ runner.temp }}/blip-test/latency
+          retention-days: 30
+          if-no-files-found: warn
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up the runner (audio service, VB-CABLE, helper tool)
+        run: ./tests/windows/setup-runner.ps1
+
+      - name: Pick the release and download its Windows files
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: ./tests/windows/select-release.ps1
+
+      - name: Install the app
+        run: ./tests/windows/install-app.ps1
+
+      - name: Sweep
+        timeout-minutes: 40
+        env:
+          BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
+          BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
+        run: ./tests/latency/windows-sweep.ps1
+
+      - name: Checks
+        if: always()
+        run: |
+          Copy-Item "$env:RUNNER_TEMP/blip-test/results.tsv" "$env:RUNNER_TEMP/blip-test/latency/results.tsv" -ErrorAction SilentlyContinue
+          "`n<details><summary>Checks</summary>`n" | Add-Content $env:GITHUB_STEP_SUMMARY
+          (Get-Content "$env:RUNNER_TEMP/blip-test/results.tsv" -ErrorAction SilentlyContinue) -replace "`t", ' · ' | Add-Content $env:GITHUB_STEP_SUMMARY
+          "</details>" | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latency-windows
+          path: ${{ runner.temp }}/blip-test/latency
+          retention-days: 30
+          if-no-files-found: warn
+
+  combined:
+    needs: [mac, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: latency-*
+          path: results
+      - name: One table for both platforms
+        run: |
+          files=$(find results -name 'records-*.jsonl')
+          if [ -z "$files" ]; then echo "No records from either job." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          { echo "## Latency sweep: Mac and Windows"; echo; python3 tests/latency/summarize.py $files; } | tee -a "$GITHUB_STEP_SUMMARY"
