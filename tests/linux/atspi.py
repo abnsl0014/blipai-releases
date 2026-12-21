@@ -12,6 +12,8 @@ readers use). The app is started with --force-renderer-accessibility so Chromium
                                  that grant access (GNOME: "Allow Remote Interaction", without
                                  which Share stays greyed out), keep its defaults otherwise
                                  ("Remember This Selection"), press Share / Approve / Allow
+  atspi.py portal-switch-on      only turn those switches on, so a screenshot shows the dialog
+                                 ready to approve (portal-approve then presses the button)
 APP is matched against the accessible application name, case-insensitively, as a substring
 ("a|b": either).
 """
@@ -118,7 +120,7 @@ def main():
         found = [describe(w, n) for w, n in portal_dialogs()]
         print(" | ".join(found))
         return 0 if found else 2
-    if cmd == "portal-approve":
+    if cmd in ("portal-approve", "portal-switch-on"):
         import time
         for w, nodes in portal_dialogs():
             done = []
@@ -143,6 +145,9 @@ def main():
                             break
                     except Exception:
                         continue
+            if cmd == "portal-switch-on":   # switches only; portal-approve then presses the button
+                print("; ".join(done))
+                return 0
             for label in APPROVE:
                 for n in nodes:
                     try:

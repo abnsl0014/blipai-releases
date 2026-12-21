@@ -37,6 +37,8 @@ onboarding_walk() {
       title=$(grep -m1 -iE '^(Allow Blip to paste|Let Blip hear your shortcut|Install the paste helper)$' "$OUT/ui-onboarding-setup.txt")
       [ -z "$title" ] && break
       screens+=("setup: $title")
+      sleep 1   # the screen fades in; the website guide wants it settled
+      screenshot "onboarding-setup-$(tr 'A-Z ' 'a-z-' <<< "$title" | tr -cd 'a-z-')"   # pictures for the website guide (private: signed in)
       record INFO "Onboarding: $(grep -m1 '^Setting up Blip for' "$OUT/ui-onboarding-setup.txt" | cut -c1-80) step" "$title: $(grep -A1 -xF "$title" "$OUT/ui-onboarding-setup.txt" | tail -n 1 | cut -c1-200)"
       if [ "$title" = "Allow Blip to paste" ]; then
         grant_paste_permission || return 1
@@ -54,10 +56,11 @@ onboarding_walk() {
 
   if wait_screen onboarding-mic 30 'Speak to test your microphone'; then
     screens+=(microphone)
+    screenshot onboarding-microphone
     speak "Testing the virtual microphone."
     press "Yes, continue" > /dev/null
   fi
-  wait_screen onboarding-hotkey 20 'Your push-to-talk key' && { screens+=(hotkey); press "Continue" > /dev/null; }
+  wait_screen onboarding-hotkey 20 'Your push-to-talk key' && { screens+=(hotkey); sleep 1; screenshot onboarding-hotkey; press "Continue" > /dev/null; }
   wait_screen onboarding-try 20 'Dictate the message into the textbox' && { screens+=(try); press "Continue" > /dev/null; }
   wait_screen onboarding-action 20 'Hey Blip' && { screens+=("action mode"); press "Skip for now" > /dev/null; }
   if wait_screen onboarding-complete 20 "You're all set"; then
@@ -101,7 +104,11 @@ grant_paste_permission() {
   else
     record PASS "Onboarding's paste instructions match the dialog" "dialog: $buttons; onboarding: \"$(cut -c1-160 <<< "$told")\""
   fi
+  # Switch on what the dialog needs first, and picture it ready to Share (for the website guide).
+  on=$(with_timeout 30 "$PY" "$here/atspi.py" portal-switch-on 2>&1)
+  sleep 1; screenshot portal-dialog-ready
   how=$(with_timeout 30 "$PY" "$here/atspi.py" portal-approve 2>&1)
+  [ -n "$on" ] && how="$on; $how"
   record INFO "Paste dialog answered (AT-SPI, as a person would)" "$how"
   if wait_until 20 rd_token_file; then
     record PASS "Paste permission granted" "the portal granted the keyboard and the app saved its restore token; onboarding: $(ui_now onboarding-granted | grep -m1 -iE 'done|speak to test' )"
