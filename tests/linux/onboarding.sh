@@ -37,6 +37,7 @@ onboarding_walk() {
       title=$(grep -m1 -iE '^(Allow Blip to paste|Let Blip hear your shortcut|Install the paste helper)$' "$OUT/ui-onboarding-setup.txt")
       [ -z "$title" ] && break
       screens+=("setup: $title")
+      screenshot "onboarding-setup-$(tr 'A-Z ' 'a-z-' <<< "$title" | tr -cd 'a-z-')"   # pictures for the website guide (private: signed in)
       record INFO "Onboarding: $(grep -m1 '^Setting up Blip for' "$OUT/ui-onboarding-setup.txt" | cut -c1-80) step" "$title: $(grep -A1 -xF "$title" "$OUT/ui-onboarding-setup.txt" | tail -n 1 | cut -c1-200)"
       if [ "$title" = "Allow Blip to paste" ]; then
         grant_paste_permission || return 1
@@ -54,10 +55,11 @@ onboarding_walk() {
 
   if wait_screen onboarding-mic 30 'Speak to test your microphone'; then
     screens+=(microphone)
+    screenshot onboarding-microphone
     speak "Testing the virtual microphone."
     press "Yes, continue" > /dev/null
   fi
-  wait_screen onboarding-hotkey 20 'Your push-to-talk key' && { screens+=(hotkey); press "Continue" > /dev/null; }
+  wait_screen onboarding-hotkey 20 'Your push-to-talk key' && { screens+=(hotkey); screenshot onboarding-hotkey; press "Continue" > /dev/null; }
   wait_screen onboarding-try 20 'Dictate the message into the textbox' && { screens+=(try); press "Continue" > /dev/null; }
   wait_screen onboarding-action 20 'Hey Blip' && { screens+=("action mode"); press "Skip for now" > /dev/null; }
   if wait_screen onboarding-complete 20 "You're all set"; then

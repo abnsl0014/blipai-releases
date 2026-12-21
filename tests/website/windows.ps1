@@ -1,0 +1,106 @@
+# Screenshots for the install guide on blipai.app/download: Windows.
+#
+# install-app.ps1 installs silently (/S), which skips everything a person sees. This opens the
+# installer the way a downloaded file opens: from the Downloads folder, marked as coming from
+# the internet (Zone.Identifier), with the "open" verb a double-click uses. So Windows shows
+# what a user gets, including SmartScreen's "Windows protected your PC" while the signing
+# certificate builds reputation, and the test clicks through it the way the guide says.
+#
+# Nothing here signs in, so every screenshot is safe in the public artifact. Run by
+# .github/workflows/website-screenshots.yml after setup-runner.ps1 and select-release.ps1.
+. "$PSScriptRoot/../windows/lib.ps1"
+
+$shots = Join-Path $OUT 'screens'
+function Shot([string]$Name) {
+  W screenshot (Join-Path $shots "$Name.png") | Out-Null
+  Write-Host "screenshot $Name"
+}
+function Dump([string]$Process, [string]$Name) {
+  (W uia-text $Process) | Set-Content -Path (Join-Path $OUT "uia-$Name.txt") -Encoding utf8
+}
+function Visible([string]$Process) {
+  # A titled top-level window (wtool), or any main window (SmartScreen's may have no title).
+  [bool]((W windows $Process) -join '') -or
+    [bool](Get-Process -Name $Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
+}
+
+# --- the download, as a browser leaves it ---------------------------------------------
+$downloads = Join-Path $env:USERPROFILE 'Downloads'
+New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+$name = Split-Path $env:SETUP -Leaf
+$exe = Join-Path $downloads $name
+Copy-Item -Path $env:SETUP -Destination $exe -Force
+$zone = "[ZoneTransfer]`r`nZoneId=3`r`nReferrerUrl=https://www.blipai.app/download`r`nHostUrl=https://github.com/abnsl0014/blipai-releases/releases/download/$env:TAG/$name"
+Set-Content -Path $exe -Stream Zone.Identifier -Value $zone
+Record INFO 'Installer in Downloads, marked as downloaded' "$exe; $((Get-Content -Path $exe -Stream Zone.Identifier) -join ' ')"
+
+# SmartScreen as a Windows 10 or 11 PC has it out of the box ("Check apps and files": Warn).
+# Server runners may have it off; record what was there before turning it on.
+$sysPolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+$explorer = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer'
+$before = "policy EnableSmartScreen=$((Get-ItemProperty $sysPolicy -ErrorAction SilentlyContinue).EnableSmartScreen), " +
+  "ShellSmartScreenLevel=$((Get-ItemProperty $sysPolicy -ErrorAction SilentlyContinue).ShellSmartScreenLevel), " +
+  "SmartScreenEnabled=$((Get-ItemProperty $explorer -ErrorAction SilentlyContinue).SmartScreenEnabled)"
+New-Item -Path $sysPolicy -Force -ErrorAction SilentlyContinue | Out-Null
+Set-ItemProperty -Path $sysPolicy -Name EnableSmartScreen -Value 1 -Type DWord
+Set-ItemProperty -Path $sysPolicy -Name ShellSmartScreenLevel -Value 'Warn' -Type String
+Set-ItemProperty -Path $explorer -Name SmartScreenEnabled -Value 'Warn' -Type String
+Record INFO 'SmartScreen set to Warn (a PC default)' "before: $before; smartscreen.exe: $(Test-Path "$env:WINDIR\System32\smartscreen.exe")"
+
+# --- 1. the Downloads folder --------------------------------------------------------------
+(New-Object -ComObject Shell.Application).MinimizeAll()   # the runner's consoles out of the picture
+Start-Sleep -Seconds 2
+Start-Process explorer.exe -ArgumentList "`"$downloads`""
+Start-Sleep -Seconds 5
+Shot '01-downloads'
+
+# --- 2. open it, as a double-click does ---------------------------------------------------
+$shell = New-Object -ComObject Shell.Application
+$item = $shell.Namespace($downloads).ParseName($name)
+$setupProc = [IO.Path]::GetFileNameWithoutExtension($name)
+$item.InvokeVerb('open')
+$warned = Wait-Until 40 { (Visible 'smartscreen') -or (Get-Process -Name $setupProc -ErrorAction SilentlyContinue) }
+if (Visible 'smartscreen') {
+  Start-Sleep -Seconds 2
+  Shot '02-smartscreen'
+  Dump 'smartscreen' 'smartscreen'
+  Record INFO 'SmartScreen warns on the downloaded installer' ((Get-Content (Join-Path $OUT 'uia-smartscreen.txt')) -join ' | ')
+  W uia-press smartscreen 'More info' | Out-Null
+  Start-Sleep -Seconds 2
+  Shot '03-smartscreen-more-info'
+  Dump 'smartscreen' 'smartscreen-more-info'
+  Record INFO 'SmartScreen after More info' ((Get-Content (Join-Path $OUT 'uia-smartscreen-more-info.txt')) -join ' | ')
+  W uia-press smartscreen 'Run anyway' | Out-Null
+} elseif ($warned) {
+  Record INFO 'SmartScreen warns on the downloaded installer' 'no: the installer started straight away'
+} else {
+  Record WARN 'Installer opens from Downloads' "neither SmartScreen nor $setupProc within 40 s"
+}
+
+# --- 3. the installer ----------------------------------------------------------------------
+if (Wait-Until 30 { Get-Process -Name $setupProc -ErrorAction SilentlyContinue }) {
+  for ($i = 1; $i -le 8; $i++) {
+    Start-Sleep -Milliseconds 1200
+    if (-not (Get-Process -Name $setupProc -ErrorAction SilentlyContinue)) { break }
+    Shot ('04-installer-{0:d2}' -f $i)
+    if ($i -eq 1) { Dump $setupProc 'installer' }
+  }
+  $done = Wait-Until 120 { -not (Get-Process -Name $setupProc -ErrorAction SilentlyContinue) }
+  Record INFO 'Installer ran with its window' "finished: $done; windows seen: $((Get-Content (Join-Path $OUT 'uia-installer.txt') -ErrorAction SilentlyContinue) -join ' | ')"
+} else {
+  Record WARN 'Installer ran with its window' "no $setupProc process after Run anyway"
+}
+
+# --- 4. first launch (the installer starts the app when it's done) -----------------------
+if (-not (Wait-Until 45 { App-Running })) {
+  $app = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Programs') -Filter "$APP_PROCESS.exe" -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+  Record INFO 'App started by the installer' "no; starting $($app.FullName)"
+  if ($app) { Start-Process -FilePath $app.FullName }
+  Wait-Until 30 { App-Running } | Out-Null
+}
+Start-Sleep -Seconds 12
+Shot '05-first-launch'
+Dump $APP_PROCESS 'first-launch'
+Record INFO 'First launch' "windows: $(App-Windows)"
+
+Get-Process -Name $APP_PROCESS, WinKeyServer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
