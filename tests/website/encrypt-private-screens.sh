@@ -10,7 +10,6 @@ out="$RUNNER_TEMP/blip-test/encrypted"
 key="$RUNNER_TEMP/screens-key.pub"
 
 if [ -n "${PUBLIC_KEY_B64:-}" ]; then printf '%s' "$PUBLIC_KEY_B64" | base64 -d > "$key"
-elif [ -f tests/website/screens-key.pub ]; then cp tests/website/screens-key.pub "$key"
 else echo "No public key given: the signed-in screenshots stay on the runner."; exit 0; fi
 openssl pkey -pubin -in "$key" -noout 2> /dev/null || { echo "::error::public_key is not an RSA public key in PEM"; exit 1; }
 [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ] || { echo "No signed-in screenshots on this runner."; exit 0; }

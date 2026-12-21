@@ -3,8 +3,8 @@
 # install-app.ps1 installs silently (/S), which skips everything a person sees. This opens the
 # installer the way a downloaded file opens: from the Downloads folder, marked as coming from
 # the internet (Zone.Identifier), with the "open" verb a double-click uses. So Windows shows
-# what a user gets, including SmartScreen's "Windows protected your PC" while the signing
-# certificate builds reputation, and the test clicks through it the way the guide says.
+# what a user gets: SmartScreen's "Windows protected your PC" if it warns, then each page of
+# the installer wizard, which the test clicks through the way the guide says.
 #
 # Nothing here signs in, so every screenshot is safe in the public artifact. Run by
 # .github/workflows/website-screenshots.yml after setup-runner.ps1 and select-release.ps1.
@@ -143,6 +143,7 @@ if (Visible 'smartscreen') {
 } elseif ($stopped) {
   Record INFO 'SmartScreen control (an unknown unsigned program)' 'not warned: it ran, so SmartScreen is off on this runner'
 } else {
+  Shot '06-smartscreen-control-neither'   # whatever is on screen instead
   Record INFO 'SmartScreen control (an unknown unsigned program)' 'neither a warning nor the program within 30 s'
 }
 Get-Process -Name smartscreen, 'blip-smartscreen-control' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

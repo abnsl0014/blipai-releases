@@ -4,8 +4,9 @@
 # (abnsl0014/BlipAIWebsite, public/images/download/).
 #
 #   windows      tests/website/windows.ps1: the installer opened from Downloads the way a
-#                downloaded file opens (SmartScreen, More info, Run anyway), the installer
-#                window, and the first launch. Nothing signs in, so these are in the artifact.
+#                downloaded file opens (SmartScreen, if it warns), each page of the installer
+#                wizard as it's clicked through, and the first launch. Nothing signs in, so
+#                these are in the artifact.
 #   linux-gnome  tests/linux/run.sh on Ubuntu 24.04 GNOME, as in the Linux release test: first
 #                launch, then the onboarding after sign-in (the setup step, the desktop's paste
 #                dialog, the microphone and the push-to-talk screens; tests/linux/onboarding.sh).
@@ -27,11 +28,6 @@ on:
         description: "Base64 of an RSA public key (PEM) to encrypt the signed-in Linux screenshots to. Empty = they stay on the runner."
         required: false
         default: ""
-  push:
-    branches: ["claude/website-screens"]
-    paths:
-      - "tests/website/**"
-      - ".github/workflows/website-screenshots.yml"
 
 permissions:
   # Write only because GitHub lists draft releases only to tokens that can push.

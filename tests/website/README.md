@@ -20,7 +20,9 @@ which shows nothing.
 SmartScreen didn't warn on the first run (2026-12-21, v0.5.13 on Windows Server 2025): the
 installer opened straight away. So the job also opens a never-seen unsigned program the same
 way. If that one is stopped and Blip's isn't, Blip's signed installer has reputation; if
-neither is, the runner's SmartScreen is off and the run says nothing about real PCs.
+neither is, the runner's SmartScreen is off and the run says nothing about real PCs. On
+2026-12-21 the control showed no SmartScreen warning either, so the runner can't tell; the
+website keeps SmartScreen as an "if Windows shows this" line rather than a picture.
 
 ## Screenshots taken after sign-in
 
