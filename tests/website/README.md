@@ -8,14 +8,19 @@ person sees while installing or in onboarding, then crop the pictures into the w
 
 | Job | What it shows | Where |
 |---|---|---|
-| `windows` | The installer in Downloads; SmartScreen's "Windows protected your PC", then after **More info**; the installer's window; the first launch (`windows.ps1`) | The artifact, as PNGs: nothing signs in |
-| `linux-gnome` | The first launch; after sign-in, the onboarding's setup step ("Allow Blip to paste"), GNOME's paste dialog, the microphone and push-to-talk screens (`../linux/onboarding.sh`) | First launch in the artifact; the rest encrypted (below) |
+| `windows` | The installer in Downloads; SmartScreen's "Windows protected your PC" and the page after **More info**, if it warns; each page of the installer wizard (who to install for, Install, Finish), clicked through; the first launch; and a control program to show whether SmartScreen warns on that runner at all (`windows.ps1`) | The artifact, as PNGs: nothing signs in |
+| `linux-gnome` | The first launch; after sign-in, the onboarding's setup step ("Allow Blip to paste"), GNOME's paste dialog as it opens and with "Allow Remote Interaction" switched on, the microphone and push-to-talk screens (`../linux/onboarding.sh`) | First launch in the artifact; the rest encrypted (below) |
 
 `windows.ps1` opens the installer the way a downloaded file opens: it copies it to Downloads,
 marks it as coming from the internet (the `Zone.Identifier` stream a browser writes), turns on
 SmartScreen's Warn setting (a Windows 10 and 11 default that Server runners may not have) and
 opens it with the "open" verb a double-click uses. The release tests install with `/S` instead,
 which shows nothing.
+
+SmartScreen didn't warn on the first run (2026-12-21, v0.5.13 on Windows Server 2025): the
+installer opened straight away. So the job also opens a never-seen unsigned program the same
+way. If that one is stopped and Blip's isn't, Blip's signed installer has reputation; if
+neither is, the runner's SmartScreen is off and the run says nothing about real PCs.
 
 ## Screenshots taken after sign-in
 

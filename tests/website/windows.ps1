@@ -77,16 +77,27 @@ if (Visible 'smartscreen') {
   Record WARN 'Installer opens from Downloads' "neither SmartScreen nor $setupProc within 40 s"
 }
 
-# --- 3. the installer ----------------------------------------------------------------------
+# --- 3. the installer: a wizard (who to install for, then Install, then Finish) --------------
+# Each page is pictured once, then the test clicks the button the guide tells people to click.
 if (Wait-Until 30 { Get-Process -Name $setupProc -ErrorAction SilentlyContinue }) {
-  for ($i = 1; $i -le 8; $i++) {
-    Start-Sleep -Milliseconds 1200
-    if (-not (Get-Process -Name $setupProc -ErrorAction SilentlyContinue)) { break }
-    Shot ('04-installer-{0:d2}' -f $i)
-    if ($i -eq 1) { Dump $setupProc 'installer' }
+  $pages = @(); $last = ''; $n = 0
+  for ($i = 0; $i -lt 60 -and (Get-Process -Name $setupProc -ErrorAction SilentlyContinue); $i++) {
+    Start-Sleep -Seconds 2
+    $lines = @(W uia-text $setupProc | ForEach-Object { "$_".Trim() })
+    $title = $lines | Where-Object { $_ -match '^(Choose|Installing|Completing|Installation|Welcome)' } | Select-Object -First 1
+    if (-not $title) { continue }
+    if ($title -ne $last) {
+      $last = $title; $n++; $pages += $title
+      Shot ('04-installer-{0:d2}' -f $n)
+      $lines | Set-Content -Path (Join-Path $OUT ('uia-installer-{0:d2}.txt' -f $n)) -Encoding utf8
+    } elseif ($title -match '^Installing') { continue }   # the progress page: nothing to click
+    # The page's button (pressed again on the next pass if the page didn't move on).
+    foreach ($button in 'Finish', 'Install', 'Next >') {
+      if ($lines -contains $button) { W uia-press $setupProc $button | Out-Null; break }
+    }
   }
   $done = Wait-Until 120 { -not (Get-Process -Name $setupProc -ErrorAction SilentlyContinue) }
-  Record INFO 'Installer ran with its window' "finished: $done; windows seen: $((Get-Content (Join-Path $OUT 'uia-installer.txt') -ErrorAction SilentlyContinue) -join ' | ')"
+  Record INFO 'Installer pages' "finished: $done; $($pages -join ' → ')"
 } else {
   Record WARN 'Installer ran with its window' "no $setupProc process after Run anyway"
 }
@@ -104,3 +115,22 @@ Dump $APP_PROCESS 'first-launch'
 Record INFO 'First launch' "windows: $(App-Windows)"
 
 Get-Process -Name $APP_PROCESS, WinKeyServer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+# --- 5. control: does SmartScreen warn on this runner at all? ----------------------------
+# A never-seen, unsigned program, marked as downloaded the same way. If SmartScreen stops
+# this one but not Blip's installer, Blip's signed installer has earned reputation; if it
+# stops neither, this runner's SmartScreen is off and says nothing about real PCs.
+$control = Join-Path $downloads 'blip-smartscreen-control.exe'
+$src = Join-Path $env:RUNNER_TEMP 'control.cs'
+Set-Content -Path $src -Value 'public static class P { public static void Main() { System.Threading.Thread.Sleep(5000); } }'
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo "/out:$control" $src | Out-Null
+Set-Content -Path $control -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://example.com/blip-smartscreen-control.exe"
+$shell.Namespace($downloads).ParseName('blip-smartscreen-control.exe').InvokeVerb('open')
+$stopped = Wait-Until 30 { Visible 'smartscreen' }
+if ($stopped) {
+  Start-Sleep -Seconds 2
+  Shot '06-smartscreen-control'
+  Dump 'smartscreen' 'smartscreen-control'
+}
+Record INFO 'SmartScreen control (an unknown unsigned program)' $(if ($stopped) { "warned: $((Get-Content (Join-Path $OUT 'uia-smartscreen-control.txt')) -join ' | ')" } else { 'not warned: SmartScreen is off on this runner' })
+Get-Process -Name smartscreen, 'blip-smartscreen-control' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
