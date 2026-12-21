@@ -18,6 +18,13 @@ function Shot([string]$Name) {
 function Dump([string]$Process, [string]$Name) {
   (W uia-text $Process) | Set-Content -Path (Join-Path $OUT "uia-$Name.txt") -Encoding utf8
 }
+function Open-AsDoubleClick([string]$Folder, [string]$Name) {
+  # The shell's "open" verb, as a double-click in Explorer. It doesn't return while
+  # SmartScreen's prompt is up, so it runs in a job and the script watches the screen.
+  Start-Job -ScriptBlock {
+    param($f, $n) (New-Object -ComObject Shell.Application).Namespace($f).ParseName($n).InvokeVerb('open')
+  } -ArgumentList $Folder, $Name | Out-Null
+}
 function Visible([string]$Process) {
   # A titled top-level window (wtool), or any main window (SmartScreen's may have no title).
   [bool]((W windows $Process) -join '') -or
@@ -55,10 +62,8 @@ Start-Sleep -Seconds 5
 Shot '01-downloads'
 
 # --- 2. open it, as a double-click does ---------------------------------------------------
-$shell = New-Object -ComObject Shell.Application
-$item = $shell.Namespace($downloads).ParseName($name)
 $setupProc = [IO.Path]::GetFileNameWithoutExtension($name)
-$item.InvokeVerb('open')
+Open-AsDoubleClick $downloads $name
 $warned = Wait-Until 40 { (Visible 'smartscreen') -or (Get-Process -Name $setupProc -ErrorAction SilentlyContinue) }
 if (Visible 'smartscreen') {
   Start-Sleep -Seconds 2
@@ -125,12 +130,20 @@ $src = Join-Path $env:RUNNER_TEMP 'control.cs'
 Set-Content -Path $src -Value 'public static class P { public static void Main() { System.Threading.Thread.Sleep(5000); } }'
 & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo "/out:$control" $src | Out-Null
 Set-Content -Path $control -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://example.com/blip-smartscreen-control.exe"
-$shell.Namespace($downloads).ParseName('blip-smartscreen-control.exe').InvokeVerb('open')
-$stopped = Wait-Until 30 { Visible 'smartscreen' }
-if ($stopped) {
+Open-AsDoubleClick $downloads 'blip-smartscreen-control.exe'
+$stopped = Wait-Until 30 { (Visible 'smartscreen') -or (Get-Process -Name 'blip-smartscreen-control' -ErrorAction SilentlyContinue) }
+if (Visible 'smartscreen') {
   Start-Sleep -Seconds 2
   Shot '06-smartscreen-control'
   Dump 'smartscreen' 'smartscreen-control'
+  W uia-press smartscreen 'More info' | Out-Null
+  Start-Sleep -Seconds 2
+  Shot '07-smartscreen-control-more-info'
+  Record INFO 'SmartScreen control (an unknown unsigned program)' "warned: $((Get-Content (Join-Path $OUT 'uia-smartscreen-control.txt')) -join ' | ')"
+} elseif ($stopped) {
+  Record INFO 'SmartScreen control (an unknown unsigned program)' 'not warned: it ran, so SmartScreen is off on this runner'
+} else {
+  Record INFO 'SmartScreen control (an unknown unsigned program)' 'neither a warning nor the program within 30 s'
 }
-Record INFO 'SmartScreen control (an unknown unsigned program)' $(if ($stopped) { "warned: $((Get-Content (Join-Path $OUT 'uia-smartscreen-control.txt')) -join ' | ')" } else { 'not warned: SmartScreen is off on this runner' })
 Get-Process -Name smartscreen, 'blip-smartscreen-control' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Job | Stop-Job -PassThru | Remove-Job -Force
