@@ -93,7 +93,7 @@ call_stage() {
   cd_mark
   cd_open "$base/call"
   if ! wait_until 30 cd_page_on_mic 'Meet - abc-defg-hij'; then
-    record FAIL "$P Chrome holds the test's call" "no microphone in Chrome: $(tail -n 1 "$OUT/call-pages.txt" 2> /dev/null) (the runner, not the app)"
+    record FAIL "$P Chrome holds the test's call" "no microphone in Chrome: $(tail -n 1 "$OUT/call-pages.txt" 2> /dev/null) (the runner, not the app); Chrome: $(tail -n 2 "$OUT/chrome-call.log" 2> /dev/null | tr '\n' ' ' | cut -c1-240)"
     cd_close; kill $server; return 0
   fi
   if wait_until 45 cd_logged 'popup: call'; then

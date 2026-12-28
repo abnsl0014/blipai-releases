@@ -21,12 +21,16 @@ cd_browser_ready() {
       VALUES ('kTCCServiceMicrophone', 'com.google.Chrome', 0, 2, 4, 1, NULL, NULL, 0, 'UNUSED', NULL, 0, $now);" 2> /dev/null
   done
   sudo killall tccd 2> /dev/null; killall tccd 2> /dev/null
+  xattr -p com.apple.quarantine "$CHROME" > /dev/null 2>&1 && { sudo xattr -dr com.apple.quarantine "$CHROME" 2> /dev/null; record INFO "Call detection: Chrome" "was still marked as downloaded; opened for the first time here"; }
   swiftc -O "$here/click.swift" -o "$RUNNER_TEMP/click" > "$OUT/swiftc-click.txt" 2>&1 || record INFO "Build the click tool" "$(tail -n 2 "$OUT/swiftc-click.txt" | tr '\n' ' ')"
   return 0
 }
 cd_open() {
-  open -na "$CHROME" --args --user-data-dir="$RUNNER_TEMP/chrome-call" --no-first-run --no-default-browser-check \
-    --disable-search-engine-choice-screen --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --window-size=900,600 --window-position=0,60 "$1"
+  # Started directly, not with `open`: on macOS 26's runner `open` never came back (a Chrome that is
+  # still marked as downloaded asks first, and nobody is there to click Open).
+  nohup "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$RUNNER_TEMP/chrome-call" --no-first-run --no-default-browser-check \
+    --disable-search-engine-choice-screen --use-mock-keychain --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required \
+    --window-size=900,600 --window-position=0,60 "$1" > "$OUT/chrome-call.log" 2>&1 < /dev/null &
 }
 cd_close() { pkill -f "$RUNNER_TEMP/chrome-call" 2> /dev/null; sleep 2; pkill -9 -f "$RUNNER_TEMP/chrome-call" 2> /dev/null; true; }
 cd_quit() { quit_app || pkill -9 -x "$APP_PROCESS"; sleep 1; }
@@ -115,7 +119,7 @@ call_stage() {
   cd_mark
   cd_open "$base/call"
   if ! wait_until 30 cd_page_on_mic 'Meet - abc-defg-hij'; then
-    record FAIL "$P Chrome holds the test's call" "no microphone in Chrome: $(tail -n 1 "$OUT/call-pages.txt" 2> /dev/null) (the runner, not the app)"
+    record FAIL "$P Chrome holds the test's call" "no microphone in Chrome: $(tail -n 1 "$OUT/call-pages.txt" 2> /dev/null) (the runner, not the app); Chrome: $(tail -n 2 "$OUT/chrome-call.log" 2> /dev/null | tr '\n' ' ' | cut -c1-240)"
     cd_close; kill $server; return 0
   fi
   if wait_until 45 cd_logged 'popup: call'; then

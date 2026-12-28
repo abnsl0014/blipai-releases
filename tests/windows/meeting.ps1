@@ -247,6 +247,7 @@ json.dump(cfg, open(p, "w", encoding="utf-8"))
   $backlog = "$(python -c "import json,sys; print((json.load(open(sys.argv[1], encoding='utf-8')).get('stats',{}).get('stt') or {}).get('maxBacklog',0))" $meeting 2>$null)"
   $lbl = $labels -join '|'
   if ($lbl -match 'min left') { Record PASS "$P 'Transcribing… about N min left' while there's a backlog" $lbl }
+  elseif ($tDone -and ($tDone - $tStop).TotalSeconds -lt 10) { Record INFO "$P 'Transcribing… about N min left' while there's a backlog" "done $([int]($tDone - $tStop).TotalSeconds) s after Stop, too soon for the test to read the tab" }
   elseif ($seen.Contains('transcribing')) { Record FAIL "$P 'Transcribing… about N min left' while there's a backlog" "status was transcribing; the tab showed: $(if ($lbl) { $lbl } else { 'nothing read' }) (max backlog $backlog)" }
   else { Record INFO "$P 'Transcribing… about N min left' while there's a backlog" "no backlog left at Stop (max backlog $backlog)" }
   if ("$lbl$stopText" -match 'Writing notes') { Record PASS "$P 'Writing notes…' after transcribing" $lbl }
