@@ -518,6 +518,9 @@ else record FAIL "Dictations saved to history" "$n entries; push-to-talk found: 
 # 4g. Meeting notes (meeting.sh: it records INFO and returns on jobs and builds without them).
 source "$here/meeting.sh"
 
+# 4h. Call detection and calendar (0.5.14+; call-detect.sh).
+source "$here/call-detect.sh"
+
 # --- 5. The session ends while the app runs -----------------------------------------
 # End this session on the server (scope=local: only this runner's session, never the
 # account's other devices), then give the running app an expired access token, as after

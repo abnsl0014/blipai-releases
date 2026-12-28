@@ -437,6 +437,9 @@ fi
 # --- 4i. Meeting notes (beta): a scripted two-person meeting (meeting.sh) ---------
 source "$here/meeting.sh"
 
+# --- 4j. Call detection and calendar (0.5.14+): call-detect.sh ------------------------
+source "$here/call-detect.sh"
+
 # --- 5. The session ends while the app runs: "Sign in" notice (0.5.10+) ---------
 # What a user sees when their session can no longer be renewed. End this session on
 # the server (scope=local: only this runner's session, never the account's other

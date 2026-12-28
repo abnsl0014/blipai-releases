@@ -31,6 +31,7 @@ on:
     paths:
       - "tests/linux/**"
       - "tests/meeting-*"
+      - "tests/call-detect.py"
       - ".github/workflows/linux-release-test.yml"
 
 permissions:

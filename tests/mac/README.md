@@ -49,6 +49,7 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | The app | `run-app.sh` | See below. |
 | Cursor-aware first letter | `cursor-case.sh` (from `run-app.sh`) | See "Cursor-aware first letter" below. |
 | Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
+| Call detection | `call-detect.sh` (from `run-app.sh`), `../call-detect.py`, `click.swift` | See "Call detection" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 
 `run-app.sh` checks, in order:
@@ -191,6 +192,27 @@ private) and the app's meeting log lines.
 If the runner's system-audio tap also hears what the test plays into the virtual mic,
 "your side is transcribed" and "the repeated-words reply" are warnings that say so, not
 failures: a real mic isn't played through the computer.
+
+### Call detection
+
+`call-detect.sh` runs after the meeting notes check, on 0.5.14 and later (it looks for
+`meeting-notes/detect` in the app). `tests/call-detect.py` serves two pages on 127.0.0.1, and a
+real Chrome window opens them and takes the real microphone, as a call in a browser does. Google
+Meet itself needs an account, so a page titled as Meet titles a call stands in for it: the app
+sees the same two things, Chrome on the microphone and the window's title.
+
+1. **"Ask me"** (the default). A page titled "Voice typing" is on the microphone for 22 s: no
+   popup. Then the call page: the popup shows, says "Google Meet call" and "Start notes", and
+   nothing is recorded yet. A real mouse click on "Start notes" starts notes (`trigger:
+   detected`). Chrome closes, and the notes stop by themselves (`stopReason: call-ended`).
+2. **"Start notes automatically", with a calendar.** The test's calendar has a meeting 95 s from
+   now. The reminder shows before it, with its title. The call page opens: notes start without a
+   click (`trigger: auto-detected`), named after the calendar's meeting. Chrome closes; nobody
+   spoke, so nothing is kept.
+3. **"Do nothing"**: 20 s into a call, no popup.
+
+The settings are written to the app's settings file with the app closed. Connecting a calendar in
+the Meetings tab is covered by the app's own tests, not here.
 
 Not covered, because a runner has no such hardware: the first dictation after the Mac
 wakes from sleep, and real Bluetooth or USB microphones connecting or disconnecting.

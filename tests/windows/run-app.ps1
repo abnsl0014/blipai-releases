@@ -337,6 +337,9 @@ if ($log) { Select-String -Path $log -Pattern '\[(stt|paste)-timing\]' | ForEach
 
 # 4i. Meeting notes (beta): a scripted two-person meeting (meeting.ps1).
 . "$PSScriptRoot/meeting.ps1"
+
+# 4j. Call detection and calendar (0.5.14+): call-detect.ps1.
+. "$PSScriptRoot/call-detect.ps1"
 }   # $micWorks
 
 # --- 5. The session ends while the app runs: "Sign in" notice (0.5.10+) ---------

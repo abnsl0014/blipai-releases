@@ -33,6 +33,7 @@ on:
       - "tests/windows/**"
       - "!tests/windows/bench/**"
       - "tests/meeting-*"
+      - "tests/call-detect.py"
       - ".github/workflows/windows-release-test.yml"
 
 permissions:

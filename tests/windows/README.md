@@ -23,6 +23,7 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | The app | `run-app.ps1` | See below. |
 | Cursor-aware first letter | `cursor-case.ps1` (from `run-app.ps1`), `wtool caret` | See "Cursor-aware first letter" below. |
 | Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
+| Call detection | `call-detect.ps1` (from `run-app.ps1`), `../call-detect.py` | See "Call detection" below. |
 | Report | `report.ps1` | The job summary; fails the job if any check failed. |
 
 `run-app.ps1` checks, in order:
@@ -53,6 +54,13 @@ judged only when the Worker reports its verdict (`case=…`); before it is deplo
 Then an INFO probe with `wtool caret`: what UI Automation sees just before the cursor in
 Notepad and in Chrome (a textarea and a contenteditable box), the input a Windows reader
 would need (`uia-caret-probe.txt`).
+
+### Call detection
+
+`call-detect.ps1` runs after the meeting notes check, on 0.5.14 and later: the same steps as on
+the Mac (see [the Mac README](../mac/README.md#call-detection)). It also checks that the popup
+doesn't become the front window, and that the first real mouse click on "Start notes" counts,
+since Windows drops real clicks on some windows that can't take the focus.
 
 ### Meeting notes
 

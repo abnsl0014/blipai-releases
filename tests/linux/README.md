@@ -60,7 +60,8 @@ Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes]
 4. **Dictation into the text box:** push-to-talk (hold Ctrl+Super), hands-free
    (Ctrl+Super+Space), filler words, Esc, Paste last transcript (Shift+Alt+Z), a failed
    transcription kept as a Missed item with Save audio and Retry, and history.
-   Then, on the meeting jobs, **meeting notes** (`meeting.sh`, below).
+   Then, on the meeting jobs, **meeting notes** (`meeting.sh`, below) and **call detection**
+   (`call-detect.sh`, below).
 5. **Session ended** while the app runs: the "You're signed out" notice where the build has it,
    otherwise what the overlay shows.
 6. **Quit** (SIGTERM, as at logout): the app, its key listener and its AppImage mount go away,
@@ -128,6 +129,14 @@ each turn played) and the UI text read along the way.
 
 Every run's meeting counts toward the test account's plan: at its limit the app discards the
 meeting, and the test fails with "the test account has meetings left".
+
+## Call detection
+
+`call-detect.sh` runs after the meeting on the jobs that have one, on 0.5.14 and later: the same
+steps as on the Mac (see [the Mac README](../mac/README.md#call-detection)). It needs Chrome, which
+Ubuntu's runners have; in the Fedora and Debian containers it is skipped. On X11 "Start notes" is
+clicked with the mouse, elsewhere it is pressed through AT-SPI. GNOME on Wayland tells no app about
+other apps' windows, so there the popup can't name the call.
 
 ## GNOME and KDE
 
