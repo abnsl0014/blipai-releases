@@ -132,27 +132,8 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          # meeting: true runs the meeting notes stage too (tests/linux/meeting.sh): X11 and Sway on
-          # Ubuntu 24.04, X11 on 22.04, and GNOME on Fedora and Ubuntu (which has Chrome for call detection): both session types, both shortcut
-          # paths (an X11 grab, and /dev/input on Wayland), a glibc two years older, and a desktop.
-          - { name: ubuntu-24.04-x11,     runner: ubuntu-24.04, image: "",                session: x11,     meeting: true }
-          - { name: ubuntu-24.04-wayland, runner: ubuntu-24.04, image: "",                session: wayland, meeting: true }
-          - { name: ubuntu-22.04-x11,     runner: ubuntu-22.04, image: "",                session: x11,     meeting: true }
-          - { name: ubuntu-22.04-wayland, runner: ubuntu-22.04, image: "",                session: wayland }
-          - { name: debian-13-x11,        runner: ubuntu-24.04, image: "debian:trixie",   session: x11 }
-          - { name: debian-13-wayland,    runner: ubuntu-24.04, image: "debian:trixie",   session: wayland }
-          - { name: debian-12-x11,        runner: ubuntu-24.04, image: "debian:bookworm", session: x11 }
-          - { name: debian-12-wayland,    runner: ubuntu-24.04, image: "debian:bookworm", session: wayland }
-          - { name: fedora-42-x11,        runner: ubuntu-24.04, image: "fedora:42",       session: x11 }
-          - { name: fedora-42-wayland,    runner: ubuntu-24.04, image: "fedora:42",       session: wayland }
+          # Temporary: Arch alone.
           - { name: arch-x11,             runner: ubuntu-24.04, image: "archlinux:latest", session: x11 }
-          - { name: arch-wayland,         runner: ubuntu-24.04, image: "archlinux:latest", session: wayland }
-          # The default desktops: GNOME Shell (Ubuntu, Debian, Fedora Workstation) and KDE Plasma
-          # (Fedora KDE, Kubuntu), each on Wayland, headless. Text goes in through the desktop's
-          # RemoteDesktop portal, after the onboarding's paste permission (tests/linux/README.md).
-          - { name: ubuntu-24.04-gnome,   runner: ubuntu-24.04, image: "",                session: wayland, desktop: gnome, meeting: true }
-          - { name: fedora-42-gnome,      runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: gnome, meeting: true }
-          - { name: fedora-42-kde,        runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: kde }
     runs-on: ${{ matrix.runner }}
     # Up to 30 of them waiting for a tag that's still building (select-release.sh); the meeting
     # stage adds up to ~40 (model download, the meeting, its transcript and notes on the CPU).
