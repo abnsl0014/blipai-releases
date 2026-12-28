@@ -30,6 +30,9 @@ if app_has 'set-favorite-languages'; then
   flag_dictation off "one language"
   if [ "$FLAG_SEEN" = no ]; then record PASS "Language flag: none for people with one language" "$FLAG_NOTE"
   else record FAIL "Language flag: none for people with one language" "$FLAG_NOTE"; fi
+  echo "::group::App log: the last dictations"
+  grep -a -E '\[(capture|mic|stt-timing|paste-timing)\]' "$(app_log)" 2> /dev/null | tail -n 24 | cut -c1-420 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
+  echo "::endgroup::"
 else
   record SKIP "Language flag" "this version has none (added in 0.5.14)"
 fi

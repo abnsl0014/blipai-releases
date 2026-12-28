@@ -16,7 +16,12 @@ function Flag-Dictation([string]$Mode, [string]$Label) {   # returns @{ Seen; No
   W screenshot (Join-Path $dir "$Mode-after.png") | Out-Null
   W keys up win | Out-Null; W keys up ctrl | Out-Null
   Watch-Front
-  Judge "Language flag: dictation types its text ($Label)" $phrase (Wait-Text 30) | Out-Null
+  $text = Wait-Text 30
+  if (-not $text) {   # what the app made of it: its message, and its capture lines (outcome, levels, timings)
+    Ui-Dump "flag-$Mode-nothing-typed"
+    Record INFO "Language flag: the app showed ($Label)" "$(Ui-Text "flag-$Mode-nothing-typed")".Substring(0, [math]::Min(200, "$(Ui-Text "flag-$Mode-nothing-typed")".Length))
+  }
+  Judge "Language flag: dictation types its text ($Label)" $phrase $text | Out-Null
   $note = "$(python $tool compare (Join-Path $dir "$Mode-during.png") (Join-Path $dir "$Mode-after.png") 2>&1)"
   @{ Seen = ($LASTEXITCODE -eq 0); Note = $note }
 }
@@ -25,4 +30,10 @@ if (App-Has 'set-favorite-languages') {
   Record $(if ($r.Seen) { 'PASS' } else { 'FAIL' }) 'Language flag: shows as the dictation starts, then goes' $r.Note
   $r = Flag-Dictation off 'one language'
   Record $(if ($r.Seen) { 'FAIL' } else { 'PASS' }) 'Language flag: none for people with one language' $r.Note
+  $l = App-Log
+  if ($l) {
+    Write-Host '::group::App log: the last dictations'
+    Select-String -Path $l -Pattern '\[(capture|mic|stt-timing|paste-timing)\]' | Select-Object -Last 24 | ForEach-Object { $_.Line.Substring(0, [math]::Min(420, $_.Line.Length)) -replace '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>' } | Write-Host
+    Write-Host '::endgroup::'
+  }
 } else { Record SKIP 'Language flag' 'this version has none (added in 0.5.14)' }
