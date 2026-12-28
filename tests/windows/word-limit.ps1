@@ -10,6 +10,7 @@ function Wl-Count([string]$Name) { $n = python $WL_TOOL count $WL_PORT $Name 2>$
 function Wl-Down { W keys down ctrl | Out-Null; W keys down win | Out-Null }
 function Wl-Up { W keys up win | Out-Null; W keys up ctrl | Out-Null; $script:ReleasedAt = Get-Date }
 function Wl-Tap { Focus-Target; Wl-Down; Start-Sleep -Milliseconds 400; Wl-Up }
+function Wl-LiveClicks { $l = App-Log; if ($l) { @(Select-String -Path $l -Pattern 'upgrade clicked .*recording=true').Count } else { 0 } }
 function Wl-Missed { @(Get-BlipHistory | Where-Object { $_.status -eq 'missed' }).Count }
 function Wl-Pid {   # the app's main process: the one that isn't a --type= helper
   Get-CimInstance Win32_Process -Filter "Name='$APP_PROCESS.exe'" -ErrorAction SilentlyContinue |
@@ -165,6 +166,31 @@ function Word-Limit-Stage {
   Focus-Target; Ptt $c
   Judge "$P the plan check failing blocks nobody" $c (Wait-Text 40) | Out-Null
   Record INFO "$P plan checks that failed" "$((Wl-Count checks) - $checks)"
+
+  # 10. Hands-free, and over the limit: Upgrade is clicked while still talking, with no keys held.
+  Wl-Set plan=over
+  Stop-App | Out-Null; Start-Sleep -Seconds 2
+  $env:BACKEND_URL = "http://127.0.0.1:$WL_PORT"; $env:GROQ_PROXY_URL = "http://127.0.0.1:$($WL_PORT + 1)"
+  $up = Launch
+  Remove-Item Env:BACKEND_URL, Env:GROQ_PROXY_URL -ErrorAction SilentlyContinue
+  if ($up) {
+    Wait-Until 30 { Key-Server-Running } | Out-Null; Start-Sleep -Seconds 12
+    $missed = Wl-Missed; $clicks = Wl-LiveClicks
+    $check = "$P Upgrade takes a mouse click while still talking (hands-free)"
+    Focus-Target
+    W keys chord ctrl+win+space | Out-Null; Start-Sleep -Milliseconds 800; Speak $a
+    $how = "$(W uia-press $APP_PROCESS 'Upgrade' --until-gone)"
+    $clicked = Wait-Until 4 { (Wl-LiveClicks) -gt $clicks }
+    if ($clicked -and $how -match 'mouse click' -and $how -notmatch 'no effect') { Record PASS $check (Wl-Shown $how) }
+    elseif ($clicked) { Record FAIL $check "only without the mouse: $(Wl-Shown $how)" }
+    else {
+      Record FAIL $check "the app logged no click; $(Wl-Shown $how); overlay: $(Wl-Shown (Wl-Overlay 'word-limit-handsfree'))"
+      W keys chord ctrl+win+space | Out-Null   # stop the recording
+    }
+    Wl-NothingTyped "$P clicked while talking: nothing typed, nothing lost" $missed
+    Start-Sleep -Seconds 1
+    Get-Process -Name msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  } else { Record FAIL "$P the app starts again for the hands-free step" 'not running 30 s after launch' }
 
   # Back to the real servers for the rest of the test.
   Write-Host '::group::Word limit: what the app asked for (time, server, request)'

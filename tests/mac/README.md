@@ -114,6 +114,9 @@ refusal. The test account's plan and counters are never touched, and nothing is 
 
 Not covered: a real payment, and the real servers' own counting.
 
+The last step clicks Upgrade during a hands-free dictation, with no keys held: the dictation must end, type
+nothing and stay in History.
+
 ### Meeting notes
 
 `meeting.sh` runs after the dictation checks, signed in. It skips itself on versions without

@@ -15,6 +15,7 @@
 #   7. The first press after paying types.
 #   8. Just upgraded, but the speech server's copy of the plan is behind: still typed.
 #   9. The backend is down: nobody is blocked.
+#  10. Hands-free, no keys held: Upgrade clicked while still talking ends the dictation, kept in History.
 # shellcheck shell=bash disable=SC2154
 WL_PORT=47631
 WL_TOOL="$here/../word-limit.py"
@@ -31,6 +32,7 @@ if [ "$(uname)" = Darwin ]; then
   wl_focus() { focus_textedit; }
   wl_down() { "$KEYS" down fn; }
   wl_up() { "$KEYS" up fn; }
+  wl_handsfree() { "$KEYS" chord fn+space; }
   wl_has_text() { textedit_has_text; }
   wl_text() { textedit_text; }
   wl_pid() { pgrep -x "$APP_PROCESS" | head -n 1; }
@@ -56,6 +58,7 @@ else
   wl_focus() { focus_target; }
   wl_down() { key down ctrl; key down super; }
   wl_up() { key up super; key up ctrl; RELEASED_AT=$(date +%s%3N); }
+  wl_handsfree() { chord ctrl+super+space; }
   wl_has_text() { target_has_text; }
   wl_text() { target_text; }
   wl_pid() { app_main_pid; }
@@ -223,17 +226,36 @@ word_limit_stage() {
   judge "$P the plan check failing blocks nobody" "$c" "$(wait_text 40)"
   record INFO "$P plan checks that failed" "$(( $(wl_count checks) - checks ))"
 
+  # 10. Hands-free, and over the limit: Upgrade is clicked while still talking, with no keys held.
+  wl_set plan=over
+  quit_app || pkill -9 -x "$APP_PROCESS"; sleep 2
+  if wl_launch; then
+    sleep 15
+    missed=$(wl_missed); older=$(wl_live_clicks)
+    wl_focus; wl_handsfree; sleep 0.8; speak "$a"
+    how=$(wl_click)
+    if wait_until 4 wl_clicked_live "$older"; then record PASS "$P Upgrade takes a click while still talking (hands-free)" "$(tail -n 1 <<< "$how" | cut -c1-120)"
+    else
+      record FAIL "$P Upgrade takes a click while still talking (hands-free)" "the app logged no click; $(tail -n 1 <<< "$how" | cut -c1-160); overlay: $(wl_overlay word-limit-handsfree)"
+      wl_handsfree   # stop the recording
+    fi
+    wl_nothing_typed "$P clicked while talking: nothing typed, nothing lost" "$missed"
+    record INFO "$P the pricing page, clicked while talking" "$(wl_close_browser)"
+  else record FAIL "$P the app starts again for the hands-free step" "not running 30 s after launch"; fi
+
   # Back to the real servers for the rest of the test.
   echo "::group::Word limit: what the app asked for (time, server, request)"
   grep -aE 'usage/check|transcri|429|failed' "$WL_LOG" 2> /dev/null | tail -n 60
   echo "::endgroup::"
   echo "::group::Word limit: the app's log"
-  grep -a -E '\[limit\]|\[stt-timing\] client|dictation start failed' "$(app_log)" 2> /dev/null | tail -n 24 | cut -c1-300
+  grep -a -E '\[limit\]|\[stt-timing\] client|\[paste-timing\]|dictation start failed' "$(app_log)" 2> /dev/null | tail -n 40 | cut -c1-300
   echo "::endgroup::"
   quit_app || pkill -9 -x "$APP_PROCESS"; sleep 2
   kill $server 2> /dev/null
   wl_relaunch_plain; sleep 15
 }
+wl_live_clicks() { grep -acE 'upgrade clicked .*recording=true' "$(app_log)" 2> /dev/null; }
+wl_clicked_live() { [ "$(wl_live_clicks)" -gt "$1" ]; }
 wl_checked_since() { [ "$(wl_count checks)" -gt "$1" ]; }
 wl_fewer_missed() { [ "$(wl_missed)" -lt "$1" ]; }
 WL_STAGE_DONE=
