@@ -39,14 +39,27 @@ cd_click() {  # cd_click LABEL: a real click in the middle of that button
   local at
   at=$(osa - "$APP_PROCESS" "$1" << 'OSA'
 on run argv
-  tell application "System Events" to tell process (item 1 of argv)
+  set procName to item 1 of argv
+  set label to item 2 of argv
+  tell application "System Events" to tell process procName
     set w to window "Blip AI Meeting"
     repeat with e in (entire contents of w)
       try
-        if role of e is "AXButton" and ((name of e as text) contains (item 2 of argv) or (description of e as text) contains (item 2 of argv)) then
-          set p to position of e
-          set s to size of e
-          return ((item 1 of p) + (item 1 of s) div 2 as text) & " " & ((item 2 of p) + (item 2 of s) div 2 as text)
+        if role of e is "AXButton" then
+          -- One at a time: a button without a name gives "missing value", which isn't text.
+          set n to ""
+          try
+            set n to name of e as text
+          end try
+          set d to ""
+          try
+            set d to description of e as text
+          end try
+          if n contains label or d contains label then
+            set {x, y} to position of e
+            set {ww, hh} to size of e
+            return ((x + ww div 2) as text) & " " & ((y + hh div 2) as text)
+          end if
         end if
       end try
     end repeat
