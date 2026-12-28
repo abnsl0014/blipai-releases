@@ -197,12 +197,20 @@ CFG
   fi
 else
   setsid Xvfb :99 -screen 0 1280x800x24 -nolisten tcp > "$OUT/xvfb.log" 2>&1 < /dev/null &
+  xvfb=$!
   env_out DISPLAY :99
   wait_until 20 xdpyinfo
+  # Arch's Xvfb (xorg-server 26.1) says a 1280x800 screen is 1280x1024 but keeps the mouse above
+  # y=800, so clicks on the app's overlay at the bottom missed it. At 1280x1024 the two agree.
+  if [ "$(xdotool getdisplaygeometry)" != "1280 800" ]; then
+    kill "$xvfb"; wait "$xvfb" 2> /dev/null; sleep 1
+    setsid Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >> "$OUT/xvfb.log" 2>&1 < /dev/null &
+    wait_until 20 xdpyinfo
+  fi
   env_out XDG_SESSION_TYPE x11
   setsid openbox > "$OUT/openbox.log" 2>&1 < /dev/null &
   sleep 1
-  record INFO "Session" "X11 (Xvfb with Openbox) on $DISPLAY"
+  record INFO "Session" "X11 (Xvfb with Openbox, $(xdotool getdisplaygeometry | tr ' ' x)) on $DISPLAY"
 fi
 
 # The text box.
