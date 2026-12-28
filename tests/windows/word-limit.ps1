@@ -181,9 +181,17 @@ function Word-Limit-Stage {
     W keys chord ctrl+win+space | Out-Null; Start-Sleep -Milliseconds 800; Speak $a
     # The app was just started: its buttons can be found only once something has asked for them.
     foreach ($i in 1..4) { $seen = Wl-Overlay 'word-limit-handsfree'; if ($seen -match 'Upgrade') { break }; Start-Sleep -Milliseconds 700 }
-    $how = "$(W uia-press $APP_PROCESS 'Upgrade' --until-gone)"
+    # One mouse click: the button doesn't go away here, it moves along in the longer "Saved in History" notice.
+    $how = "$(W uia-press $APP_PROCESS 'Upgrade')"
     $clicked = Wait-Until 4 { (Wl-LiveClicks) -gt $clicks }
-    if ($clicked -and $how -match 'mouse click' -and $how -notmatch 'no effect') { Record PASS $check (Wl-Shown $how) }
+    if ($clicked -and $how -match 'mouse click') {
+      Record PASS $check (Wl-Shown $how)
+      $check = "$P Upgrade works in the notice after that too"
+      Start-Sleep -Milliseconds 800
+      $how = "$(W uia-press $APP_PROCESS 'Upgrade')"
+      if (Wait-Until 4 { $l = App-Log; $l -and (Select-String -Path $l -Pattern 'upgrade clicked phase=release' -Quiet) }) { Record PASS $check (Wl-Shown $how) }
+      else { Record FAIL $check "the app logged no click; $(Wl-Shown $how); overlay: $(Wl-Shown (Wl-Overlay 'word-limit-handsfree-after'))" }
+    }
     elseif ($clicked) { Record FAIL $check "only without the mouse: $(Wl-Shown $how)" }
     else {
       Record FAIL $check "the app logged no click; $(Wl-Shown $how); overlay: $(Wl-Shown (Wl-Overlay 'word-limit-handsfree'))"
