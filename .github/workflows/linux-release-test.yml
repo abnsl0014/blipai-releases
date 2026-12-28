@@ -50,7 +50,9 @@ jobs:
   # virtual microphone. Also the meeting's turns (tests/meeting-script.json), in the Mac
   # meeting test's voices: Samantha for the other side of the call, Daniel for you.
   voice:
-    runs-on: macos-15
+    # Intel: `say` has the same voices there, and the Apple silicon runners can be out of capacity
+    # for longer than the 15 minutes GitHub keeps trying (2026-12-28).
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

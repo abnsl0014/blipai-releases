@@ -520,6 +520,7 @@ source "$here/meeting.sh"
 
 # 4h. Call detection and calendar (0.5.14+; call-detect.sh).
 source "$here/call-detect.sh"
+[ -n "${CD_STAGE_DONE:-}" ] || record FAIL "Call detection: the stage ran" "it didn't get to its end (a script error? see the log above)"
 
 # --- 5. The session ends while the app runs -----------------------------------------
 # End this session on the server (scope=local: only this runner's session, never the

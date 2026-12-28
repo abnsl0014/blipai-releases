@@ -37,36 +37,7 @@ cd_quit() { quit_app || pkill -9 -x "$APP_PROCESS"; sleep 1; }
 cd_launch() { LAUNCH_ENV="$CD_ENV" launch; }
 cd_click() {  # cd_click LABEL: a real click in the middle of that button
   local at
-  at=$(osa - "$APP_PROCESS" "$1" << 'OSA'
-on run argv
-  set procName to item 1 of argv
-  set label to item 2 of argv
-  tell application "System Events" to tell process procName
-    set w to window "Blip AI Meeting"
-    repeat with e in (entire contents of w)
-      try
-        if role of e is "AXButton" then
-          -- One at a time: a button without a name gives "missing value", which isn't text.
-          set n to ""
-          try
-            set n to name of e as text
-          end try
-          set d to ""
-          try
-            set d to description of e as text
-          end try
-          if n contains label or d contains label then
-            set {x, y} to position of e
-            set {ww, hh} to size of e
-            return ((x + ww div 2) as text) & " " & ((y + hh div 2) as text)
-          end if
-        end if
-      end try
-    end repeat
-  end tell
-end run
-OSA
-)
+  at=$(osa "$here/ui-where.applescript" "$APP_PROCESS" "$1" "Blip AI Meeting" 2> /dev/null)
   [ -n "$at" ] || { echo "the button wasn't found"; return 1; }
   # shellcheck disable=SC2086
   "$RUNNER_TEMP/click" $at
@@ -201,4 +172,6 @@ call_stage() {
   grep -a -E 'call on the mic|call watch|popup:|calendar:|the call ended' "$(app_log)" 2> /dev/null | tail -n 40 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
   echo "::endgroup::"
 }
+CD_STAGE_DONE=
 call_stage
+CD_STAGE_DONE=1

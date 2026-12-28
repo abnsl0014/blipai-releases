@@ -439,6 +439,7 @@ source "$here/meeting.sh"
 
 # --- 4j. Call detection and calendar (0.5.14+): call-detect.sh ------------------------
 source "$here/call-detect.sh"
+[ -n "${CD_STAGE_DONE:-}" ] || record FAIL "Call detection: the stage ran" "it didn't get to its end (a script error? see the log above)"
 
 # --- 5. The session ends while the app runs: "Sign in" notice (0.5.10+) ---------
 # What a user sees when their session can no longer be renewed. End this session on

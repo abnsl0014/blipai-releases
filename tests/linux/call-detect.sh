@@ -162,4 +162,6 @@ call_stage() {
   grep -a -E 'call on the mic|call watch|popup:|calendar:|the call ended' "$(app_log)" 2> /dev/null | tail -n 40 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
   echo "::endgroup::"
 }
+CD_STAGE_DONE=
 call_stage
+CD_STAGE_DONE=1

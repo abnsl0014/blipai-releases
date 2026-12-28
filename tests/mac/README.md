@@ -49,7 +49,7 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | The app | `run-app.sh` | See below. |
 | Cursor-aware first letter | `cursor-case.sh` (from `run-app.sh`) | See "Cursor-aware first letter" below. |
 | Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
-| Call detection | `call-detect.sh` (from `run-app.sh`), `../call-detect.py`, `click.swift` | See "Call detection" below. |
+| Call detection | `call-detect.sh` (from `run-app.sh`), `../call-detect.py`, `click.swift`, `ui-where.applescript` | See "Call detection" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 
 `run-app.sh` checks, in order:
