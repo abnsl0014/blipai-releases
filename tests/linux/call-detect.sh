@@ -39,7 +39,17 @@ cd_mark() { CD_MARK=$(wc -l < "$(app_log)" 2> /dev/null | tr -d ' '); CD_MARK=${
 cd_log() { tail -n +"$((CD_MARK + 1))" "$(app_log)" 2> /dev/null; }
 cd_logged() { cd_log | grep -aq -- "$1"; }
 cd_last() { cd_log | grep -a -E '\[MeetingNotes\]' | tail -n 3 | sed 's/^.*\[MeetingNotes\]/[MeetingNotes]/' | tr '\n' ' ' | cut -c1-260; }
-cd_popup_text() { ui_dump "$1" "Blip AI Meeting"; grep -v '^== window' "$OUT/ui-$1.txt" 2> /dev/null | awk 'NF && !seen[$0]++' | head -n 6 | tr '\n' '|' | cut -c1-200; }
+cd_popup_text() {  # cd_popup_text NAME TEXT: what the popup shows, read again until TEXT is there
+  # Chromium updates a window's accessibility tree up to a second after it draws the window.
+  local text try
+  for try in 1 2 3 4; do
+    ui_dump "$1" "Blip AI Meeting"
+    text=$(grep -v '^== window' "$OUT/ui-$1.txt" 2> /dev/null | awk 'NF && !seen[$0]++' | head -n 6 | tr '\n' '|' | cut -c1-200)
+    grep -q "$2" <<< "$text" && break
+    sleep 1
+  done
+  echo "$text"
+}
 cd_new_meeting() {  # the id of a meeting that isn't in $CD_BEFORE
   python3 "$here/../call-detect.py" ids "$CD_DIR" | grep -vxF -f <(printf '%s\n' "${CD_BEFORE:-none}") | tail -n 1 | grep .
 }
@@ -99,7 +109,7 @@ call_stage() {
   if wait_until 45 cd_logged 'popup: call'; then
     record PASS "$P a call shows the popup" "$(cd_log | grep -a -m1 'call on the mic' | sed 's/^.*\] //' | cut -c1-120)"
     screenshot call-popup
-    text=$(cd_popup_text call-popup)
+    text=$(cd_popup_text call-popup "$CD_POPUP_TITLE")
     if grep -q "$CD_POPUP_TITLE" <<< "$text" && grep -q 'Start notes' <<< "$text"; then record PASS "$P what the popup says" "$text"
     else record FAIL "$P what the popup says" "expected \"$CD_POPUP_TITLE\" and \"Start notes\"; read: ${text:-nothing}"; fi
     if cd_started; then record FAIL "$P nothing is recorded before the click" "$(cd_new_meeting) started by itself"
@@ -131,7 +141,7 @@ call_stage() {
   curl -fsS "$base/event?in=95" > /dev/null
   cd_configure auto "$base/cal.ics"
   if wait_until 90 cd_logged 'popup: reminder'; then
-    text=$(cd_popup_text call-reminder)
+    text=$(cd_popup_text call-reminder "Join and take notes")
     if grep -q 'Release test call' <<< "$text" && grep -q 'Join and take notes' <<< "$text"; then record PASS "$P calendar reminder before the meeting" "$text"
     else record FAIL "$P calendar reminder before the meeting" "expected the event's title and \"Join and take notes\"; read: ${text:-nothing}"; fi
   else record FAIL "$P calendar reminder before the meeting" "none by the start; app logged: $(cd_last)"; fi
