@@ -116,9 +116,7 @@ static class WTool
         File.WriteAllText(file, "");
         box.TextChanged += (s, e) => { try { File.WriteAllText(file, box.Text); } catch { } note("text now " + box.TextLength + " chars"); };
         box.KeyDown += (s, e) => note("key " + (e.Control ? "ctrl+" : "") + (e.Alt ? "alt+" : "") + (e.Shift ? "shift+" : "") + e.KeyCode);
-        // Windows Forms leaves the box without the cursor when its window comes back from being minimized,
-        // so whatever the app pastes is lost: put it back, as any editor does.
-        form.Activated += (s, e) => { note("window activated"); form.BeginInvoke((MethodInvoker)(() => { if (!box.Focused) box.Focus(); })); };
+        form.Activated += (s, e) => note("window activated");
         form.Deactivate += (s, e) => note("window deactivated");
         box.GotFocus += (s, e) => note("box focused");
         box.LostFocus += (s, e) => note("box lost focus");
@@ -127,9 +125,13 @@ static class WTool
             if (File.Exists(file + ".clear")) {
                 try { File.Delete(file + ".clear"); } catch { }
                 box.Clear();
+                if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
                 form.Activate();
                 box.Focus();
             }
+            // A window activated while minimized comes back in front with no cursor in its box, and
+            // whatever the app pastes is lost: put the cursor back, as any editor does.
+            if (Form.ActiveForm == form && form.WindowState != FormWindowState.Minimized && !box.Focused) box.Focus();
         };
         timer.Start();
         form.Shown += (s, e) => { form.Activate(); box.Focus(); };
