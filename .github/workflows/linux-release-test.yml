@@ -38,6 +38,7 @@ permissions:
   # Write only because GitHub lists draft releases only to tokens that can push.
   # Nothing in this workflow writes to the repo.
   contents: write
+  actions: read   # an earlier run's voice files
 
 # One run at a time: every run signs in to the same test account.
 concurrency:
@@ -45,11 +46,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The voice of an earlier run, when it says the same texts; no Mac is needed then.
+  speech:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.reuse.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/linux/reuse-speech.sh "$RUNNER_TEMP/speech"
+      - if: steps.reuse.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-test-speech
+          path: ${{ runner.temp }}/speech
+          retention-days: 60
+
   # The test's voice: the phrases in tests/linux/phrases.txt, spoken by macOS's `say` (the
   # voice the Mac test uses) and saved as WAV files the Linux jobs play into their
   # virtual microphone. Also the meeting's turns (tests/meeting-script.json), in the Mac
   # meeting test's voices: Samantha for the other side of the call, Daniel for you.
   voice:
+    needs: speech
+    if: needs.speech.outputs.ready != 'true'
     # Intel: `say` has the same voices there, and the Apple silicon runners can be out of capacity
     # for longer than the 15 minutes GitHub keeps trying (2026-12-28).
     runs-on: macos-15-intel
@@ -98,10 +120,11 @@ jobs:
         with:
           name: linux-test-speech
           path: speech
-          retention-days: 3
+          retention-days: 60
 
   linux:
-    needs: voice
+    needs: [speech, voice]
+    if: ${{ !cancelled() && (needs.speech.outputs.ready == 'true' || needs.voice.result == 'success') }}
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false

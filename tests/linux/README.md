@@ -37,6 +37,7 @@ Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes]
 | Step | Script | Checks |
 |---|---|---|
 | The voice | workflow `voice` job | macOS's `say` speaks `phrases.txt` into WAV files (the Mac test's voice), and the meeting's turns (`../meeting-script.json`) as `meeting-<sha1>.wav` in the Mac meeting test's voices. |
+| The voice, reused | workflow `speech` job, `reuse-speech.sh` | Takes the files from an earlier run when it has every text (they are named by the text), so no Mac is needed. |
 | Self-check | `selfcheck.sh` | The test's own helpers, before anything runs: `version_at_least`, which gates the meeting stage. |
 | Release files | `select-release.sh` | Downloads `Blip-AI-<version>.AppImage` (what `/download/linux` points to) and `latest-linux.yml`. |
 | Updater files | `verify-release.sh` | `latest-linux.yml` names this version; the AppImage has the size and sha512 it gives; it's an x86_64 executable. |
