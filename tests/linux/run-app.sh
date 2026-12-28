@@ -548,7 +548,8 @@ key up super; key up ctrl
 sleep 3
 ui_dump signed-out-after
 seen=$(cat "$OUT/ui-signed-out.txt" "$OUT/ui-signed-out-after.txt" 2>/dev/null | grep -v '^== window' | grep -iE "sign|session|expired|log ?in|fail|error" | head -n 2 | paste -sd'|' | cut -c1-200)
-if app_has 'id="status-action"'; then
+# By the notice's own words, not its button: 0.5.14 has a button on Linux too, for the word limit.
+if app_has 'sign in to keep dictating'; then
   if grep -qiE "signed out|sign in to keep" <<< "$seen"; then record PASS "Session ended: 'You're signed out' notice" "$seen"
   else record FAIL "Session ended: 'You're signed out' notice" "overlay showed: ${seen:-nothing readable}"; fi
 else
