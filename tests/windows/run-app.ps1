@@ -224,6 +224,10 @@ try { . "$PSScriptRoot/cursor-case.ps1" } catch { Record FAIL 'Cursor stage (cur
 # 4g and 4h the app pastes (its log says so) and the test's text box gets nothing.
 . "$PSScriptRoot/language-flag.ps1"
 
+# 4f3. The word limit, and upgrading without a restart (0.5.14+): word-limit.ps1. Here for the same reason.
+. "$PSScriptRoot/word-limit.ps1"
+if (-not $script:WlStageDone) { Record FAIL 'Word limit: the stage ran' "it didn't get to its end (a script error? see the log above)" }
+
 Record SKIP 'Dictates after the speakers or default mic change' 'the Windows runner has one virtual audio device; tested on Mac'
 Record SKIP 'First dictation after the PC wakes from sleep' 'a GitHub runner can''t sleep and wake; check by hand'
 Record SKIP 'Real Bluetooth or USB mic plugged in or out mid-dictation' 'no such hardware on a runner'

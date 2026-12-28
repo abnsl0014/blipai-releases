@@ -63,6 +63,12 @@ the Mac (see [the Mac README](../mac/README.md#call-detection)). It also checks 
 doesn't become the front window, and that the first real mouse click on "Start notes" counts,
 since Windows drops real clicks on some windows that can't take the focus.
 
+### Word limit
+
+`word-limit.ps1` (0.5.14+): the same steps as the Mac's (see [the Mac README](../mac/README.md#word-limit)),
+with the same stand-in server. Upgrade is clicked with the mouse and then, if that does nothing, with a
+click posted to the window; "Overlay's 'Upgrade' button takes a mouse click" says which one worked.
+
 ### Meeting notes
 
 `meeting.ps1` runs after the dictation checks; it is the Windows half of the Mac test's
