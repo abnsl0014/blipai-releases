@@ -31,15 +31,23 @@ function Cd-OnMic([string]$Page) { (Test-Path $CD_PAGES) -and [bool](Select-Stri
 function Cd-Page { "$(Get-Content $CD_PAGES -Tail 1 -ErrorAction SilentlyContinue)" }
 function Cd-Ids { @(python $CD_TOOL ids $script:CdDir | Where-Object { $_ }) }
 function Cd-New { Cd-Ids | Where-Object { $script:CdBefore -notcontains $_ } | Select-Object -Last 1 }
-function Cd-Meeting([string]$Id) { "$(python $CD_TOOL meeting $script:CdDir $Id)" -split "`t" }
-function Cd-PopupText([string]$Name) {
-  Ui-Dump $Name
-  # Only the popup's window: the dashboard is open as well.
-  $in = $false; $lines = @()
-  foreach ($l in @(Get-Content (Join-Path $OUT "ui-$Name.txt") -ErrorAction SilentlyContinue)) {
-    if ($l -match '^== window') { $in = $l -match 'Blip AI Meeting' } elseif ($in -and $l.Trim()) { $lines += $l.Trim() }
+# status, trigger, stopReason, calendarTitle; "gone" and three empty ones for a meeting that isn't there.
+function Cd-Meeting([string]$Id) { , @(@("$(python $CD_TOOL meeting $script:CdDir $Id)" -split "`t") + '', '', '')[0..3] }
+function Cd-PopupText([string]$Name, [string]$Until) {
+  # Chromium fills in a window's accessibility tree only once something asks, so the first read finds
+  # an empty "Chrome Legacy Window": read again until the button is there.
+  for ($i = 0; $i -lt 5; $i++) {
+    Ui-Dump $Name
+    # Only the popup's window: the dashboard is open as well.
+    $in = $false; $lines = @()
+    foreach ($l in @(Get-Content (Join-Path $OUT "ui-$Name.txt") -ErrorAction SilentlyContinue)) {
+      if ($l -match '^== window') { $in = $l -match 'Blip AI Meeting' } elseif ($in -and $l.Trim()) { $lines += $l.Trim() }
+    }
+    $text = ($lines | Select-Object -Unique -First 10) -join '|'
+    if ($text -match $Until) { break }
+    Start-Sleep -Seconds 1
   }
-  ($lines | Select-Object -Unique -First 8) -join '|'
+  $text
 }
 function Cd-Configure([string]$Mode, [string]$Calendar = '') {
   Stop-App | Out-Null
@@ -92,7 +100,7 @@ function Call-Stage {
     Record PASS "$P a call shows the popup" "$(Cd-Log | Select-String -SimpleMatch 'call on the mic' | Select-Object -First 1 | ForEach-Object { $_.Line -replace '^.*\] ', '' })"
     Screenshot call-popup
     $front = W fg
-    $text = Cd-PopupText call-popup
+    $text = Cd-PopupText call-popup 'Start notes'
     if ($text -match 'Google Meet call' -and $text -match 'Start notes') { Record PASS "$P what the popup says" $text }
     else { Record FAIL "$P what the popup says" "expected `"Google Meet call`" and `"Start notes`"; read: $(if ($text) { $text } else { 'nothing' })" }
     if ($front -match 'Blip') { Record FAIL "$P the popup doesn't take the front" "front window: $front" }
@@ -123,7 +131,7 @@ function Call-Stage {
   Invoke-WebRequest -UseBasicParsing "$base/event?in=95" | Out-Null
   Cd-Configure auto "$base/cal.ics"
   if (Wait-Until 90 { Cd-Logged 'popup: reminder' }) {
-    $text = Cd-PopupText call-reminder
+    $text = Cd-PopupText call-reminder 'take notes'
     if ($text -match 'Release test call' -and $text -match 'Join and take notes') { Record PASS "$P calendar reminder before the meeting" $text }
     else { Record FAIL "$P calendar reminder before the meeting" "expected the event's title and `"Join and take notes`"; read: $(if ($text) { $text } else { 'nothing' })" }
   } else { Record FAIL "$P calendar reminder before the meeting" "none by the start; app logged: $(Cd-Last)" }
