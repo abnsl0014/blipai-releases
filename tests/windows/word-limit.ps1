@@ -173,7 +173,7 @@ function Word-Limit-Stage {
   $l = App-Log
   if ($l) {
     Write-Host '::group::Word limit: the app''s log'
-    Select-String -Path $l -Pattern '\[limit\]|\[stt-timing\] client|dictation start failed' | Select-Object -Last 24 | ForEach-Object { $_.Line.Substring(0, [math]::Min(300, $_.Line.Length)) } | Write-Host
+    Select-String -Path $l -Pattern '\[limit\]|\[stt-timing\] client|\[paste-timing\]|dictation start failed' | Select-Object -Last 40 | ForEach-Object { $_.Line.Substring(0, [math]::Min(300, $_.Line.Length)) } | Write-Host
     Write-Host '::endgroup::'
   }
   Stop-App | Out-Null; Start-Sleep -Seconds 2
