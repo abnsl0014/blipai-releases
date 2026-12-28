@@ -5,6 +5,8 @@
       /call       a page titled like a Google Meet call that takes the microphone and plays a
                   quiet tone, as a call does
       /page       the same page titled "Voice typing": a browser on the mic that isn't a call
+      /quiet      "Voice typing" without the tone, for desktops that hide window titles: there,
+                  sound both ways is the only sign of a call in a browser
       /cal.ics    a calendar with one meeting (with a Meet link and a guest), once
       /event?in=N has set it to start N seconds from now
                   LOG gets a line when a page has the microphone, or why not
@@ -29,7 +31,8 @@ const say = (t) => { document.body.textContent = t; fetch('/log?' + encodeURICom
 navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
   window.stream = s;
   const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
-  g.gain.value = 0.003; o.frequency.value = 220; o.connect(g).connect(c.destination); o.start();
+  g.gain.value = 0.003; o.frequency.value = 220; o.connect(g).connect(c.destination);
+  if (location.pathname !== '/quiet') o.start(); else c.close();
   say('on the microphone (' + s.getAudioTracks()[0].label + ')');
 }).catch((e) => say('no microphone: ' + e.name + ' ' + e.message));
 </script>"""
@@ -45,7 +48,7 @@ def serve(port, log):
             body, kind = "", "text/html; charset=utf-8"
             if url.path == "/call":
                 body = PAGE % "Meet - abc-defg-hij"
-            elif url.path == "/page":
+            elif url.path in ("/page", "/quiet"):
                 body = PAGE % "Voice typing"
             elif url.path == "/log":
                 with open(log, "a", encoding="utf-8") as f:

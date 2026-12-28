@@ -8,6 +8,7 @@
 # Google Meet itself needs an account, so the page stands in for it: the app sees the same things,
 # Chrome on the microphone and the tab's title.
 CD_POPUP_TITLE="Google Meet call"
+CD_OTHER_PAGE=page
 CHROME="/Applications/Google Chrome.app"
 
 cd_browser_ready() {
@@ -100,7 +101,7 @@ call_stage() {
   if ! app_running; then record FAIL "$P the app runs with call detection on" "it exited"; kill $server; return 0; fi
 
   # A browser on the microphone that isn't a call: nothing may show.
-  cd_open "$base/page"
+  cd_open "$base/$CD_OTHER_PAGE"
   if wait_until 30 cd_page_on_mic 'Voice typing'; then
     sleep 22
     if cd_logged 'call on the mic' || cd_logged 'popup:'; then record FAIL "$P a page that only uses the mic is left alone" "$(cd_last)"

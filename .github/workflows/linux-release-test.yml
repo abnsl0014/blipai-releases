@@ -8,7 +8,7 @@
 # and Arch run in containers on an Ubuntu runner, with its /dev (FUSE, input devices).
 # X11 runs Openbox and Wayland runs Sway; GNOME and KDE Plasma (Wayland) have jobs of their own.
 #
-# Four jobs (meeting: true below) also record a scripted two-person meeting with meeting
+# Five jobs (meeting: true below) also record a scripted two-person meeting with meeting
 # notes (0.5.12 and later, prereleases included): tests/linux/meeting.sh, checked by
 # tests/meeting-check.py as on the Mac and Windows.
 #
@@ -107,7 +107,7 @@ jobs:
       matrix:
         include:
           # meeting: true runs the meeting notes stage too (tests/linux/meeting.sh): X11 and Sway on
-          # Ubuntu 24.04, X11 on 22.04, and GNOME on Fedora: both session types, both shortcut
+          # Ubuntu 24.04, X11 on 22.04, and GNOME on Fedora and Ubuntu (which has Chrome for call detection): both session types, both shortcut
           # paths (an X11 grab, and /dev/input on Wayland), a glibc two years older, and a desktop.
           - { name: ubuntu-24.04-x11,     runner: ubuntu-24.04, image: "",                session: x11,     meeting: true }
           - { name: ubuntu-24.04-wayland, runner: ubuntu-24.04, image: "",                session: wayland, meeting: true }
@@ -124,7 +124,7 @@ jobs:
           # The default desktops: GNOME Shell (Ubuntu, Debian, Fedora Workstation) and KDE Plasma
           # (Fedora KDE, Kubuntu), each on Wayland, headless. Text goes in through the desktop's
           # RemoteDesktop portal, after the onboarding's paste permission (tests/linux/README.md).
-          - { name: ubuntu-24.04-gnome,   runner: ubuntu-24.04, image: "",                session: wayland, desktop: gnome }
+          - { name: ubuntu-24.04-gnome,   runner: ubuntu-24.04, image: "",                session: wayland, desktop: gnome, meeting: true }
           - { name: fedora-42-gnome,      runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: gnome, meeting: true }
           - { name: fedora-42-kde,        runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: kde }
     runs-on: ${{ matrix.runner }}

@@ -71,7 +71,7 @@ Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes]
 
 `meeting.sh` (sourced by `run-app.sh` after the dictation checks) tests the meeting notes beta
 end to end, as `tests/mac/meeting.sh` and `tests/windows/meeting.ps1` do on the other platforms.
-It runs on four jobs, the ones whose matrix entry has `meeting: true` (`MEETING=1`):
+It runs on five jobs, the ones whose matrix entry has `meeting: true` (`MEETING=1`):
 
 | Job | Why |
 |---|---|
@@ -79,6 +79,7 @@ It runs on four jobs, the ones whose matrix entry has `meeting: true` (`MEETING=
 | `ubuntu-24.04-wayland` | Sway: the shortcut only through the app's `/dev/input` reader (Electron's global shortcuts see no keys on a headless wlroots desktop) |
 | `ubuntu-22.04-x11` | An older glibc and PulseAudio, for the AppImage's own whisper.cpp engines |
 | `fedora-42-gnome` | GNOME on Wayland, in a container: a desktop with its own Super shortcuts |
+| `ubuntu-24.04-gnome` | GNOME on Wayland with Chrome, for call detection where window titles are hidden |
 
 Elsewhere it records one INFO line and does nothing. It skips builds older than 0.5.12, comparing
 only the numbers, so 0.5.12's prereleases (`0.5.12-rc.1`, `-beta.N`) count as 0.5.12
@@ -136,7 +137,7 @@ meeting, and the test fails with "the test account has meetings left".
 steps as on the Mac (see [the Mac README](../mac/README.md#call-detection)). It needs Chrome, which
 Ubuntu's runners have; in the Fedora and Debian containers it is skipped. On X11 "Start notes" is
 clicked with the mouse, elsewhere it is pressed through AT-SPI. GNOME on Wayland tells no app about
-other apps' windows, so there the popup can't name the call.
+other apps' windows, so there the popup says "Call in Chrome", and the page that must be left alone plays no sound.
 
 ## GNOME and KDE
 

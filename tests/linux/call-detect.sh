@@ -3,10 +3,13 @@
 # Ubuntu's runners have Chrome; in the distro containers the stage is skipped.
 #   X11: Chrome's window title says it is a call, so the popup names it.
 #   Sway: the app reads titles through swaymsg.
-#   GNOME on Wayland tells no app about others' windows: a page that records and plays sound is
-#   only asked about, never started automatically, except during a calendar meeting with a link.
+#   GNOME and KDE on Wayland tell no app about others' windows: a page that records and plays sound
+#   is only asked about ("Call in Chrome"), never started automatically, except during a calendar
+#   meeting with a link. A page that records without sound is left alone.
 # shellcheck shell=bash disable=SC2154
 CD_POPUP_TITLE="Google Meet call"
+CD_OTHER_PAGE=page
+if [ "$SESSION" = wayland ] && [ -n "$DESKTOP" ]; then CD_POPUP_TITLE="Call in Chrome"; CD_OTHER_PAGE=quiet; fi   # titles hidden
 
 cd_browser_ready() { command -v google-chrome > /dev/null; }
 cd_open() {
@@ -76,7 +79,7 @@ call_stage() {
   if ! app_running; then record FAIL "$P the app runs with call detection on" "it exited"; kill $server; return 0; fi
 
   # A browser on the microphone that isn't a call: nothing may show.
-  cd_open "$base/page"
+  cd_open "$base/$CD_OTHER_PAGE"
   if wait_until 30 cd_page_on_mic 'Voice typing'; then
     sleep 22
     if cd_logged 'call on the mic' || cd_logged 'popup:'; then record FAIL "$P a page that only uses the mic is left alone" "$(cd_last)"
