@@ -245,6 +245,8 @@ word_limit_stage() {
     sleep 15
     missed=$(wl_missed); older=$(wl_live_clicks)
     wl_focus; wl_handsfree; sleep 0.8; speak "$a"
+    # The app was just started: its buttons can be found only once something has asked for them.
+    for i in 1 2 3 4; do seen=$(wl_overlay word-limit-handsfree); grep -q Upgrade <<< "$seen" && break; sleep 0.7; done
     how=$(wl_click)
     if wait_until 4 wl_clicked_live "$older"; then record PASS "$P Upgrade takes a click while still talking (hands-free)" "$(tail -n 1 <<< "$how" | cut -c1-120)"
     else

@@ -179,6 +179,8 @@ function Word-Limit-Stage {
     $check = "$P Upgrade takes a mouse click while still talking (hands-free)"
     Focus-Target
     W keys chord ctrl+win+space | Out-Null; Start-Sleep -Milliseconds 800; Speak $a
+    # The app was just started: its buttons can be found only once something has asked for them.
+    foreach ($i in 1..4) { $seen = Wl-Overlay 'word-limit-handsfree'; if ($seen -match 'Upgrade') { break }; Start-Sleep -Milliseconds 700 }
     $how = "$(W uia-press $APP_PROCESS 'Upgrade' --until-gone)"
     $clicked = Wait-Until 4 { (Wl-LiveClicks) -gt $clicks }
     if ($clicked -and $how -match 'mouse click' -and $how -notmatch 'no effect') { Record PASS $check (Wl-Shown $how) }
