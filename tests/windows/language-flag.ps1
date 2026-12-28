@@ -25,7 +25,8 @@ function Flag-Dictation([string]$Mode, [string]$Label) {   # returns @{ Seen; No
   $note = "$(python $tool compare (Join-Path $dir "$Mode-during.png") (Join-Path $dir "$Mode-after.png") 2>&1)"
   @{ Seen = ($LASTEXITCODE -eq 0); Note = $note }
 }
-if (App-Has 'set-favorite-languages') {
+# Text from the settings page: the build scrambles the strings in .js files, so those can't be looked for.
+if (App-Has 'Blip shows the flag of the language in use') {
   $r = Flag-Dictation on 'two languages'
   Record $(if ($r.Seen) { 'PASS' } else { 'FAIL' }) 'Language flag: shows as the dictation starts, then goes' $r.Note
   $r = Flag-Dictation off 'one language'

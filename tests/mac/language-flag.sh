@@ -23,7 +23,8 @@ flag_dictation() {  # flag_dictation on|off → FLAG_SEEN (yes/no), FLAG_NOTE, F
   FLAG_NOTE=$(python3 "$here/../pill-flag.py" compare "$dir/$1-during.png" "$dir/$1-after.png" 2>&1) && FLAG_SEEN=yes
   judge "Language flag: dictation types its text ($2)" "$phrase" "$FLAG_TEXT"
 }
-if app_has 'set-favorite-languages'; then
+# Text from the settings page: the build scrambles the strings in .js files, so those can't be looked for.
+if app_has 'Blip shows the flag of the language in use'; then
   flag_dictation on "two languages"
   if [ "$FLAG_SEEN" = yes ]; then record PASS "Language flag: shows as the dictation starts, then goes" "$FLAG_NOTE"
   else record FAIL "Language flag: shows as the dictation starts, then goes" "$FLAG_NOTE"; fi
