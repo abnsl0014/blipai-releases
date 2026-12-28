@@ -220,6 +220,10 @@ else { Judge 'Paste last transcript (Shift+Alt+Z)' $lastText $pasted 90 | Out-Nu
 # typed nothing (run 49459298144) although 4a-4e passed in the same run.
 try { . "$PSScriptRoot/cursor-case.ps1" } catch { Record FAIL 'Cursor stage (cursor-case.ps1)' "stopped: $($_.Exception.Message)" }
 
+# 4f2. The language flag on the pill (0.5.14+): language-flag.ps1. Before 4g for the same reason: after
+# 4g and 4h the app pastes (its log says so) and the test's text box gets nothing.
+. "$PSScriptRoot/language-flag.ps1"
+
 Record SKIP 'Dictates after the speakers or default mic change' 'the Windows runner has one virtual audio device; tested on Mac'
 Record SKIP 'First dictation after the PC wakes from sleep' 'a GitHub runner can''t sleep and wake; check by hand'
 Record SKIP 'Real Bluetooth or USB mic plugged in or out mid-dictation' 'no such hardware on a runner'
@@ -334,9 +338,6 @@ else {
 }
 $log = App-Log
 if ($log) { Select-String -Path $log -Pattern '\[(stt|paste)-timing\]' | ForEach-Object { $_.Line } | Set-Content (Join-Path $OUT 'dictation-timing.txt') }
-
-# 4h2. The language flag on the pill (0.5.14+): language-flag.ps1.
-. "$PSScriptRoot/language-flag.ps1"
 
 # 4i. Meeting notes (beta): a scripted two-person meeting (meeting.ps1).
 . "$PSScriptRoot/meeting.ps1"
