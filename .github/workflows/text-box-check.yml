@@ -1,0 +1,20 @@
+name: Text box check (temporary)
+on:
+  push:
+    branches: [claude/text-box-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          ./tests/windows/box-check.ps1 wtool-before.cs
+          ./tests/windows/box-check.ps1 wtool.cs
