@@ -71,9 +71,21 @@ else
   wl_click() {  # a real mouse click on X11; AT-SPI's press elsewhere (no pointer to move there)
     if [ "$SESSION" = x11 ]; then
       local at; at=$(with_timeout 20 "$PY" "$here/atspi.py" where "$APP_PROCESS" "Upgrade" "Blip AI Overlay" 2>&1)
-      if [[ "$at" =~ ^[0-9]+\ [0-9]+$ ]]; then
-        # shellcheck disable=SC2086
-        xdotool mousemove $at; sleep 0.3; xdotool click 1; echo "clicked at $at"; return
+      if [[ "$at" =~ ^(-?[0-9]+)\ (-?[0-9]+)\ (-?[0-9]+)\ (-?[0-9]+)$ ]]; then
+        local x=${BASH_REMATCH[1]} y=${BASH_REMATCH[2]} in_x=${BASH_REMATCH[3]} in_y=${BASH_REMATCH[4]} win geo sw sh note=""
+        # The window's place as the X server has it: on Arch, AT-SPI put the button at y=975 on an 800-pixel screen.
+        win=$(xdotool search --onlyvisible --name '^Blip AI Overlay$' 2> /dev/null | tail -n 1)
+        geo=$(xdotool getwindowgeometry --shell "$win" 2> /dev/null)
+        if [ -n "$geo" ]; then
+          local X Y WIDTH HEIGHT; eval "$(grep -E '^(X|Y|WIDTH|HEIGHT)=-?[0-9]+$' <<< "$geo")"
+          note=" (window at $X,$Y, ${WIDTH}x$HEIGHT; AT-SPI: $x $y on the screen, $in_x $in_y in the window)"
+          x=$((X + in_x)); y=$((Y + in_y))
+        fi
+        read -r sw sh <<< "$(xdotool getdisplaygeometry)"
+        if [ "$x" -lt 0 ] || [ "$y" -lt 0 ] || [ "$x" -ge "$sw" ] || [ "$y" -ge "$sh" ]; then
+          echo "not clicked: $x $y is off the ${sw}x$sh screen$note"; return
+        fi
+        xdotool mousemove "$x" "$y"; sleep 0.3; xdotool click 1; echo "clicked at $x $y$note"; return
       fi
     fi
     press "Upgrade" "Blip AI Overlay"
@@ -183,8 +195,8 @@ word_limit_stage() {
     how=$(wl_click)
     wait_until 4 wl_log_has 'upgrade clicked'
   done
-  if wl_log_has 'upgrade clicked'; then record PASS "$P Upgrade takes a click" "$(tail -n 1 <<< "$how" | cut -c1-120)$( [ "$i" -gt 2 ] && echo " (try $((i - 1)))")"
-  else record FAIL "$P Upgrade takes a click" "the app logged no click; $(tail -n 1 <<< "$how" | cut -c1-160)"; fi
+  if wl_log_has 'upgrade clicked'; then record PASS "$P Upgrade takes a click" "$(tail -n 1 <<< "$how" | cut -c1-200)$( [ "$i" -gt 2 ] && echo " (try $((i - 1)))")"
+  else record FAIL "$P Upgrade takes a click" "the app logged no click; $(tail -n 1 <<< "$how" | cut -c1-240)"; fi
 
   # 5. They pay in the browser. Blip looks for it every 15 s, so the first press works.
   sleep 3

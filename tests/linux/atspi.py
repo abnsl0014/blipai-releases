@@ -6,8 +6,8 @@ readers use). The app is started with --force-renderer-accessibility so Chromium
   atspi.py press APP LABEL [WINDOW]
                                  press the first button whose name contains LABEL
   atspi.py where APP LABEL [WINDOW]
-                                 "X Y", the middle of that button on the screen (X11), for a
-                                 real mouse click there
+                                 "X Y WX WY", the middle of that button on the screen (X11) and
+                                 inside its window, for a real mouse click there
   atspi.py windows APP           the names of APP's windows
   atspi.py save-as APP PATH      in APP's save dialog, type PATH as the name and press Save
   atspi.py portal-dialog         the text of the desktop portal's consent dialog, if one is up
@@ -211,7 +211,8 @@ def main():
                 try:
                     if node.getRoleName() in ("push button", "button") and label.lower() in (node.name or "").lower():
                         e = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                        print(e.x + e.width // 2, e.y + e.height // 2)
+                        i = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+                        print(e.x + e.width // 2, e.y + e.height // 2, i.x + i.width // 2, i.y + i.height // 2)
                         return 0
                 except Exception:
                     continue
