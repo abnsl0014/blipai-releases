@@ -434,6 +434,9 @@ else
   record FAIL "Dictations saved to history" "$history_count entries; push-to-talk found: $has_ptt, hands-free found: $has_handsfree"
 fi
 
+# --- 4h2. The language flag on the pill (0.5.14+): language-flag.sh --------------------
+source "$here/language-flag.sh"
+
 # --- 4i. Meeting notes (beta): a scripted two-person meeting (meeting.sh) ---------
 source "$here/meeting.sh"
 

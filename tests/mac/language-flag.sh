@@ -1,0 +1,35 @@
+# The language flag on the dictation pill (0.5.14+). Sourced by run-app.sh, signed in.
+# With two Quick switch languages the pill shows the active one's flag for about 2.5 s; with none
+# it is as before. Each half is a real dictation: a screenshot 1 s in and one 3 s later, compared
+# where the pill is (../pill-flag.py), and the text it types. The screenshots stay on the runner.
+# shellcheck shell=bash disable=SC2154
+flag_dictation() {  # flag_dictation on|off → FLAG_SEEN (yes/no), FLAG_NOTE, FLAG_TEXT
+  local phrase="Please send the quarterly report to the whole team before Friday afternoon." dir="$RUNNER_TEMP/pill-flag"
+  mkdir -p "$dir"
+  quit_app || pkill -9 -x "$APP_PROCESS"; sleep 1
+  python3 "$here/../pill-flag.py" config "$(app_config)" "$1"
+  launch
+  wait_until 30 key_server_running; sleep 10
+  focus_textedit
+  "$KEYS" down fn
+  sleep 0.9
+  screencapture -x "$dir/$1-during.png"
+  speak "$phrase"
+  sleep 1
+  screencapture -x "$dir/$1-after.png"
+  "$KEYS" up fn
+  FLAG_TEXT=$(wait_text 30)
+  FLAG_SEEN=no
+  FLAG_NOTE=$(python3 "$here/../pill-flag.py" compare "$dir/$1-during.png" "$dir/$1-after.png" 2>&1) && FLAG_SEEN=yes
+  judge "Language flag: dictation types its text ($2)" "$phrase" "$FLAG_TEXT"
+}
+if app_has 'set-favorite-languages'; then
+  flag_dictation on "two languages"
+  if [ "$FLAG_SEEN" = yes ]; then record PASS "Language flag: shows as the dictation starts, then goes" "$FLAG_NOTE"
+  else record FAIL "Language flag: shows as the dictation starts, then goes" "$FLAG_NOTE"; fi
+  flag_dictation off "one language"
+  if [ "$FLAG_SEEN" = no ]; then record PASS "Language flag: none for people with one language" "$FLAG_NOTE"
+  else record FAIL "Language flag: none for people with one language" "$FLAG_NOTE"; fi
+else
+  record SKIP "Language flag" "this version has none (added in 0.5.14)"
+fi

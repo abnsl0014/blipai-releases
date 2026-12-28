@@ -7,7 +7,9 @@ on run argv
   set windowName to item 3 of argv
   tell application "System Events" to tell process procName
     set w to window windowName
-    repeat with e in (entire contents of w)
+    -- Read once: a loop over (entire contents of w) itself reads the window again for every item.
+    set els to entire contents of w
+    repeat with e in els
       try
         if role of e is "AXButton" then
           -- One at a time: a button without a name gives "missing value", which isn't text.
@@ -28,4 +30,5 @@ on run argv
       end try
     end repeat
   end tell
+  error "no button \"" & label & "\" among " & (count of els) & " elements"
 end run

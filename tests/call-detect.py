@@ -30,9 +30,11 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>%s</title><body>starting<s
 const say = (t) => { document.body.textContent = t; fetch('/log?' + encodeURIComponent(document.title + ': ' + t)); };
 navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
   window.stream = s;
-  const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
-  g.gain.value = 0.003; o.frequency.value = 220; o.connect(g).connect(c.destination);
-  if (location.pathname !== '/quiet') o.start(); else c.close();
+  // Not even a silent AudioContext on /quiet: Chrome keeps its playback stream open once there is one.
+  if (location.pathname !== '/quiet') {
+    const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
+    g.gain.value = 0.003; o.frequency.value = 220; o.connect(g).connect(c.destination); o.start();
+  }
   say('on the microphone (' + s.getAudioTracks()[0].label + ')');
 }).catch((e) => say('no microphone: ' + e.name + ' ' + e.message));
 </script>"""

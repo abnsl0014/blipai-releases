@@ -335,6 +335,9 @@ else {
 $log = App-Log
 if ($log) { Select-String -Path $log -Pattern '\[(stt|paste)-timing\]' | ForEach-Object { $_.Line } | Set-Content (Join-Path $OUT 'dictation-timing.txt') }
 
+# 4h2. The language flag on the pill (0.5.14+): language-flag.ps1.
+. "$PSScriptRoot/language-flag.ps1"
+
 # 4i. Meeting notes (beta): a scripted two-person meeting (meeting.ps1).
 . "$PSScriptRoot/meeting.ps1"
 

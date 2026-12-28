@@ -37,8 +37,8 @@ cd_quit() { quit_app || pkill -9 -x "$APP_PROCESS"; sleep 1; }
 cd_launch() { LAUNCH_ENV="$CD_ENV" launch; }
 cd_click() {  # cd_click LABEL: a real click in the middle of that button
   local at
-  at=$(osa "$here/ui-where.applescript" "$APP_PROCESS" "$1" "Blip AI Meeting" 2> /dev/null)
-  [ -n "$at" ] || { echo "the button wasn't found"; return 1; }
+  at=$(osa "$here/ui-where.applescript" "$APP_PROCESS" "$1" "Blip AI Meeting" 2> "$OUT/ui-where-error.txt")
+  [ -n "$at" ] || { echo "the button wasn't found ($(tail -n 1 "$OUT/ui-where-error.txt" | cut -c1-160))"; return 1; }
   # shellcheck disable=SC2086
   "$RUNNER_TEMP/click" $at
 }

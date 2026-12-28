@@ -23,6 +23,7 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | The app | `run-app.ps1` | See below. |
 | Cursor-aware first letter | `cursor-case.ps1` (from `run-app.ps1`), `wtool caret` | See "Cursor-aware first letter" below. |
 | Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
+| Language flag | `language-flag.ps1` (from `run-app.ps1`), `../pill-flag.py` | With two Quick switch languages the pill shows the active one's flag for about 2.5 s: a real dictation, a screenshot 1 s in and one 3 s later, compared where the pill is. With one language there is no color there. Both dictations must type their text. |
 | Call detection | `call-detect.ps1` (from `run-app.ps1`), `../call-detect.py` | See "Call detection" below. |
 | Report | `report.ps1` | The job summary; fails the job if any check failed. |
 

@@ -34,6 +34,7 @@ on:
       - "!tests/windows/bench/**"
       - "tests/meeting-*"
       - "tests/call-detect.py"
+      - "tests/pill-flag.py"
       - ".github/workflows/windows-release-test.yml"
 
 permissions:
