@@ -93,6 +93,30 @@ lower, upper) is judged only when the Worker reports its verdict (`case=…`, fr
 Then, only with `CURSOR_CHROME_PROBE=1` (off by default: with it the step never finished on the runners), an INFO probe: the same Accessibility read against a Chrome textarea and a
 contenteditable box, by default and with `AXManualAccessibility` set on Chrome.
 
+### Word limit
+
+`../word-limit.sh` (0.5.14+; older versions SKIP; `word-limit.ps1` on Windows) checks what someone
+over their word limit sees, and that dictation works again after an upgrade **without restarting the
+app** (up to 0.5.13 it didn't). The app is started with `BACKEND_URL` and `GROQ_PROXY_URL` pointing at
+`../word-limit.py` on the runner, which passes everything on to the real servers and changes only what
+the test turns on: the plan check's answer (over, Pro, down) and the speech server's word-limit
+refusal. The test account's plan and counters are never touched, and nothing is paid for.
+
+1. Over the limit while talking: told during the recording, nothing typed, the recording kept as Missed.
+2. Upgraded without clicking anything: the blocked press asks again, the next one types, same process.
+3. Refused by the speech server: the same notice, no second try on the older route, kept as Missed.
+4. A blocked press: the notice outlasts the key release, and **Upgrade** takes a real click.
+5. After Upgrade the app finds the new plan by itself.
+6. **Retry** in History works for what the limit had stopped.
+7. The first press after paying types.
+8. Just upgraded while the speech server still refuses: still typed, through the older route.
+9. The plan check failing blocks nobody.
+
+Not covered: a real payment, and the real servers' own counting.
+
+The last step clicks Upgrade during a hands-free dictation, with no keys held: the dictation must end, type
+nothing and stay in History.
+
 ### Meeting notes
 
 `meeting.sh` runs after the dictation checks, signed in. It skips itself on versions without

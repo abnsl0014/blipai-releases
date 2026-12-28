@@ -183,8 +183,10 @@ CFG
   # which reads /dev/input; Sway's headless backend doesn't). Then the first key of every
   # wtype run is lost while the focused window's keyboard focus arrives, and dictations
   # came out as "he quick brown fox". A real desktop always has one, so keep a virtual
-  # keyboard on the seat for the whole session (wtype sleeping for a day).
-  setsid wtype -s 86400000 > "$OUT/seat-keyboard.log" 2>&1 < /dev/null &
+  # keyboard on the seat for the whole session: wtype sleeping, 5 hours in all. In steps of an
+  # hour, since wtype counts a sleep in 32-bit microseconds: "-s 86400000" (a day) ended after
+  # 500 s, and long runs lost their first letters from then on.
+  setsid wtype -s 3600000 -s 3600000 -s 3600000 -s 3600000 -s 3600000 > "$OUT/seat-keyboard.log" 2>&1 < /dev/null &
   # The virtual keyboard: plugged in now, before the app starts and opens input devices.
   setsid "$PY" "$here/keys.py" serve "$KEYS_FIFO" > "$OUT/keys.log" 2>&1 < /dev/null &
   record INFO "Session" "Wayland (Sway $(sway --version 2>/dev/null | awk '{print $3}'), headless) with XWayland on $DISPLAY"
@@ -195,12 +197,20 @@ CFG
   fi
 else
   setsid Xvfb :99 -screen 0 1280x800x24 -nolisten tcp > "$OUT/xvfb.log" 2>&1 < /dev/null &
+  xvfb=$!
   env_out DISPLAY :99
   wait_until 20 xdpyinfo
+  # Arch's Xvfb (xorg-server 26.1) says a 1280x800 screen is 1280x1024 but keeps the mouse above
+  # y=800, so clicks on the app's overlay at the bottom missed it. At 1280x1024 the two agree.
+  if [ "$(xdotool getdisplaygeometry)" != "1280 800" ]; then
+    kill "$xvfb"; wait "$xvfb" 2> /dev/null; sleep 1
+    setsid Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >> "$OUT/xvfb.log" 2>&1 < /dev/null &
+    wait_until 20 xdpyinfo
+  fi
   env_out XDG_SESSION_TYPE x11
   setsid openbox > "$OUT/openbox.log" 2>&1 < /dev/null &
   sleep 1
-  record INFO "Session" "X11 (Xvfb with Openbox) on $DISPLAY"
+  record INFO "Session" "X11 (Xvfb with Openbox, $(xdotool getdisplaygeometry | tr ' ' x)) on $DISPLAY"
 fi
 
 # The text box.

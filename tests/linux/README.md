@@ -68,6 +68,12 @@ Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes]
 6. **Quit** (SIGTERM, as at logout): the app, its key listener and its AppImage mount go away,
    and relaunching with the ended session asks to sign in.
 
+## Word limit
+
+`../word-limit.sh` (0.5.14+) runs on every job, before the session-ended step: the same steps as on the
+Mac (see [the Mac README](../mac/README.md#word-limit)). Upgrade is clicked with the mouse on X11 and
+through AT-SPI on Wayland.
+
 ## Meeting notes
 
 `meeting.sh` (sourced by `run-app.sh` after the dictation checks) tests the meeting notes beta

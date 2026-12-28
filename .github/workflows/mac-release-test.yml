@@ -37,6 +37,7 @@ on:
     paths:
       - "tests/mac/**"
       - "tests/meeting-*"
+      - "tests/word-limit*"
       - "tests/call-detect.py"
       - "tests/pill-flag.py"
       - ".github/workflows/mac-release-test.yml"

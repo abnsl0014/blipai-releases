@@ -522,6 +522,10 @@ source "$here/meeting.sh"
 source "$here/call-detect.sh"
 [ -n "${CD_STAGE_DONE:-}" ] || record FAIL "Call detection: the stage ran" "it didn't get to its end (a script error? see the log above)"
 
+# --- 4i. The word limit, and upgrading without a restart (0.5.14+): ../word-limit.sh ---
+source "$here/../word-limit.sh"
+[ -n "${WL_STAGE_DONE:-}" ] || record FAIL "Word limit: the stage ran" "it didn't get to its end (a script error? see the log above)"
+
 # --- 5. The session ends while the app runs -----------------------------------------
 # End this session on the server (scope=local: only this runner's session, never the
 # account's other devices), then give the running app an expired access token, as after

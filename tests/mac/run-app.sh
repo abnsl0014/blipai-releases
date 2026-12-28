@@ -444,6 +444,10 @@ source "$here/meeting.sh"
 source "$here/call-detect.sh"
 [ -n "${CD_STAGE_DONE:-}" ] || record FAIL "Call detection: the stage ran" "it didn't get to its end (a script error? see the log above)"
 
+# --- 4k. The word limit, and upgrading without a restart (0.5.14+): ../word-limit.sh ---
+source "$here/../word-limit.sh"
+[ -n "${WL_STAGE_DONE:-}" ] || record FAIL "Word limit: the stage ran" "it didn't get to its end (a script error? see the log above)"
+
 # --- 5. The session ends while the app runs: "Sign in" notice (0.5.10+) ---------
 # What a user sees when their session can no longer be renewed. End this session on
 # the server (scope=local: only this runner's session, never the account's other
