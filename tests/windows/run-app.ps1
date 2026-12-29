@@ -8,6 +8,8 @@
 #      (Shift+Alt+Z), history; and, when the app has them (0.5.10+): the "No sound"
 #      notice and Open Settings, a failed transcription kept as a Missed item with
 #      Save audio and Retry
+#   4f2. long dictations (over 30 s), on the runner's network and on a 1 Mbit/s uplink
+#      (long-dictation.ps1); stream_upload test builds must stream them
 #   4i. meeting notes (beta, meeting.ps1): a scripted two-person meeting through to notes
 #   5. (0.5.10+) the session ends while the app runs: "You're signed out" and Sign in
 #   6. quit; relaunching with the ended session shows sign-in
@@ -219,6 +221,9 @@ else { Judge 'Paste last transcript (Shift+Alt+Z)' $lastText $pasted 90 | Out-Nu
 # leaves the app's Settings window open, and after them rc.7's two short dictations
 # typed nothing (run 49459298144) although 4a-4e passed in the same run.
 try { . "$PSScriptRoot/cursor-case.ps1" } catch { Record FAIL 'Cursor stage (cursor-case.ps1)' "stopped: $($_.Exception.Message)" }
+
+# 4f2. Long dictations (over 30 s), normal and on a 1 Mbit/s uplink (long-dictation.ps1).
+try { . "$PSScriptRoot/long-dictation.ps1" } catch { Record FAIL 'Long dictation stage (long-dictation.ps1)' "stopped: $($_.Exception.Message)" }
 
 Record SKIP 'Dictates after the speakers or default mic change' 'the Windows runner has one virtual audio device; tested on Mac'
 Record SKIP 'First dictation after the PC wakes from sleep' 'a GitHub runner can''t sleep and wake; check by hand'

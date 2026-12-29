@@ -101,6 +101,45 @@ screenshot() {  # screenshot NAME → $OUT/screens/NN-NAME.png (private once sig
   true
 }
 
+# --- optional screen recording ------------------------------------------------------
+# With VIDEO_PUBKEY (the workflow's video_pubkey input, a base64 PEM RSA public key, given
+# to one X11 job), video_start/video_stop record the screen and the test voice with ffmpeg.
+# The recording shows the signed-in app, so, like signed-in screenshots, it never goes into
+# the public artifact as is: it is encrypted (AES-256 with a random key, the key with
+# RSA-OAEP to VIDEO_PUBKEY) and only $OUT/video/NAME.mp4.enc and NAME.key.enc are uploaded.
+video_start() {  # video_start NAME
+  [ -n "${VIDEO_PUBKEY:-}" ] && [ "$SESSION" = x11 ] && [ -z "${DESKTOP:-}" ] || return 0
+  command -v ffmpeg > /dev/null || { record INFO "Screen recording" "no ffmpeg here"; return 0; }
+  mkdir -p "$RUNNER_TEMP/private-video" "$OUT/video"
+  VIDEO_NAME="$1"; VIDEO_FILE="$RUNNER_TEMP/private-video/$1.mp4"
+  ffmpeg -nostdin -loglevel warning -y \
+    -thread_queue_size 512 -f x11grab -framerate 15 -video_size 1280x800 -draw_mouse 0 -i "$DISPLAY" \
+    -thread_queue_size 512 -f pulse -i voice.monitor \
+    -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart \
+    "$VIDEO_FILE" > "$OUT/video/ffmpeg-$1.log" 2>&1 < /dev/null &
+  VIDEO_PID=$!
+  sleep 1.5
+}
+video_stop() {
+  [ -n "${VIDEO_PID:-}" ] || return 0
+  local pid=$VIDEO_PID key="$RUNNER_TEMP/private-video/$VIDEO_NAME.key" pub="$RUNNER_TEMP/private-video/pub.pem"
+  VIDEO_PID=""
+  sleep 1.5
+  kill -INT "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
+  if [ ! -s "$VIDEO_FILE" ]; then record INFO "Screen recording: $VIDEO_NAME" "ffmpeg wrote nothing: $(tail -n 2 "$OUT/video/ffmpeg-$VIDEO_NAME.log" | tr '\n' ' ' | cut -c1-200)"; return 0; fi
+  printf '%s' "$VIDEO_PUBKEY" | base64 -d > "$pub"
+  openssl rand -hex 32 > "$key"
+  if openssl enc -aes-256-cbc -pbkdf2 -salt -in "$VIDEO_FILE" -out "$OUT/video/$VIDEO_NAME.mp4.enc" -pass "file:$key" \
+     && openssl pkeyutl -encrypt -pubin -inkey "$pub" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
+          -in "$key" -out "$OUT/video/$VIDEO_NAME.key.enc"; then
+    record INFO "Screen recording: $VIDEO_NAME" "$(du -h "$VIDEO_FILE" | cut -f1), encrypted into the artifact (video/$VIDEO_NAME.mp4.enc)"
+  else
+    rm -f "$OUT/video/$VIDEO_NAME.mp4.enc" "$OUT/video/$VIDEO_NAME.key.enc"
+    record INFO "Screen recording: $VIDEO_NAME" "couldn't encrypt it, so it isn't uploaded"
+  fi
+  rm -f "$VIDEO_FILE" "$key"
+}
+
 # --- speech into the virtual mic --------------------------------------------------
 # The phrases (phrases.txt) are rendered ahead of time by the workflow's "voice" job on a
 # Mac, with macOS's `say` (the voice the Mac test uses), into $SPEECH_DIR/<sha1>.wav.

@@ -8,6 +8,8 @@
 #      dictating after the speakers change and after a new default mic appears, and,
 #      when the app has them (0.5.10+): the "No sound" notice and its Open Settings,
 #      a failed transcription kept as a Missed item with Save audio and Retry
+#   4e3. long dictations (over 30 s), on the runner's network and on a 1 Mbit/s uplink
+#      (long-dictation.sh); stream_upload test builds must stream them
 #   4i. meeting notes (beta, meeting.sh): a scripted two-person meeting through to notes
 #   5. (0.5.10+) the session ends while the app runs: "You're signed out" and Sign in
 #   6. quit: the app and its key listener exit; relaunching then shows sign-in
@@ -270,6 +272,9 @@ fi
 # Here, straight after the plain dictations, as on Windows: nothing before it has opened
 # Settings or blocked the transcription servers.
 source "$here/cursor-case.sh" || record FAIL "Cursor stage (cursor-case.sh)" "stopped with status $?"
+
+# --- 4e3. Long dictations (over 30 s), normal and on a 1 Mbit/s uplink: long-dictation.sh ---
+source "$here/long-dictation.sh" || record FAIL "Long dictation stage (long-dictation.sh)" "stopped with status $?"
 
 # --- 4f. Audio devices change while the app runs (no restart) ------------------
 # Switching speakers, or a headset becoming the default mic, between dictations.

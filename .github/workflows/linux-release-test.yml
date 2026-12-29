@@ -27,6 +27,10 @@ on:
         description: "Release tag to test, e.g. v0.5.10 (drafts work). Empty = the latest published release."
         required: false
         default: ""
+      video_pubkey:
+        description: "Optional: record the dictation stages on ubuntu-24.04-x11. A base64 PEM RSA public key; the recording is uploaded only encrypted to it (it shows the signed-in app)."
+        required: false
+        default: ""
   push:
     paths:
       - "tests/linux/**"
@@ -163,6 +167,7 @@ jobs:
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
+          VIDEO_PUBKEY: ${{ matrix.name == 'ubuntu-24.04-x11' && inputs.video_pubkey || '' }}
         run: bash tests/linux/run.sh
 
       - name: Report
