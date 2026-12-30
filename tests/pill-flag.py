@@ -75,7 +75,8 @@ def compare(start, later, gone):
         return max(abs(m - n) for m, n in zip(p, q))
 
     first, stayed = [], []
-    for y in range(h * 3 // 4, h):
+    # Not the taskbar's rows: its icons come and go too (one did, on Windows 2025, with and without a flag).
+    for y in range(h * 3 // 4, h - max(48, h // 16)):
         for x in range(w // 2 - w // 10, w // 2):
             p = pixel(shots[0], x, y)
             if max(p) - min(p) < 60 or differ(p, pixel(shots[2], x, y)) < 40:
