@@ -16,7 +16,7 @@ cd_open() {
   # Its own session, so closing it can't touch the app. Chrome's sandbox needs what Ubuntu's AppArmor
   # limit takes away from a copy started this way on some images; the call doesn't depend on it.
   setsid google-chrome --no-sandbox --user-data-dir="$RUNNER_TEMP/chrome-call" --no-first-run --no-default-browser-check --password-store=basic \
-    --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --window-size=800,500 --window-position=0,200 "$1" > "$OUT/chrome-call.log" 2>&1 < /dev/null &
+    --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --window-size=800,500 --window-position=0,200 ${2:+"$2"} "$1" > "$OUT/chrome-call.log" 2>&1 < /dev/null &
 }
 cd_close() { pkill -f "$RUNNER_TEMP/chrome-call" 2> /dev/null; sleep 2; pkill -9 -f "$RUNNER_TEMP/chrome-call" 2> /dev/null; true; }
 cd_quit() { quit_app || pkill -9 -x "$APP_PROCESS"; sleep 1; }

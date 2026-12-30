@@ -30,7 +30,7 @@ cd_open() {
   # still marked as downloaded asks first, and nobody is there to click Open).
   nohup "$CHROME/Contents/MacOS/Google Chrome" --user-data-dir="$RUNNER_TEMP/chrome-call" --no-first-run --no-default-browser-check \
     --disable-search-engine-choice-screen --use-mock-keychain --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required \
-    --window-size=900,600 --window-position=0,60 "$1" > "$OUT/chrome-call.log" 2>&1 < /dev/null &
+    --window-size=900,600 --window-position=0,60 ${2:+"$2"} "$1" > "$OUT/chrome-call.log" 2>&1 < /dev/null &
 }
 cd_close() { pkill -f "$RUNNER_TEMP/chrome-call" 2> /dev/null; sleep 2; pkill -9 -f "$RUNNER_TEMP/chrome-call" 2> /dev/null; true; }
 cd_quit() { quit_app || pkill -9 -x "$APP_PROCESS"; sleep 1; }

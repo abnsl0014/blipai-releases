@@ -238,9 +238,11 @@ sees the same two things, Chrome on the microphone and the window's title.
 
 **Calls in a row** (`../calls-in-a-row.sh`; Windows has its own copy in `call-detect.ps1`) runs after
 1 and again after 2, in one Chrome with the app never restarted: a Meet call, another Meet call in
-the same tab 5 s later, a Zoom call 5 s after that, then a Meet call in a new tab while the old one
-still holds the microphone. Notes start in each, are stopped with the shortcut while the call is
-still open, and nothing may come up again for the call that was just stopped. The steps above
+the same tab 5 s later, a Zoom call 5 s after that, a Meet call with the Zoom call's notes left
+on, then a Meet call in a new tab while the old one still holds the microphone. A window titled
+"Google Meet" (Meet's home page, not a call) is open all along. Notes start in each, are stopped
+with the shortcut while the call is still open except that once, and nothing may come up again for
+the call that was just stopped. The steps above
 close Chrome and restart the app in between, and so passed on a 0.5.14 draft that found only the
 first call after each launch. Desktops that hide window titles (GNOME and KDE on Wayland) run the
 first three, in "Ask me" only.

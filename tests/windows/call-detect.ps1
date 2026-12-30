@@ -16,9 +16,9 @@ function Cd-Mark { $l = App-Log; $script:CdMark = if ($l) { @(Get-Content $l -Er
 function Cd-Log { $l = App-Log; if ($l) { Get-Content $l -ErrorAction SilentlyContinue | Select-Object -Skip $script:CdMark } }
 function Cd-Logged([string]$Text) { [bool](Cd-Log | Select-String -SimpleMatch -Pattern $Text -Quiet) }
 function Cd-Last { $t = (Cd-Log | Select-String -SimpleMatch '[MeetingNotes]' | Select-Object -Last 3 | ForEach-Object { $_.Line -replace '^.*\[MeetingNotes\]', '[MeetingNotes]' }) -join ' '; $t.Substring(0, [math]::Min(260, $t.Length)) }
-function Cd-Open([string]$Url) {
+function Cd-Open([string]$Url, [switch]$NewWindow) {
   Start-Process -FilePath $CD_CHROME -ArgumentList "--user-data-dir=`"$CD_PROFILE`"", '--no-first-run', '--no-default-browser-check', '--disable-search-engine-choice-screen',
-    '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--window-size=700,500', '--window-position=0,0', $Url | Out-Null
+    '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--window-size=700,500', '--window-position=0,0', $(if ($NewWindow) { "--new-window $Url" } else { $Url }) | Out-Null
 }
 function Cd-Close {
   # Closed as a person closes it, so Windows notes that the microphone is free; ended if it stays.
@@ -68,17 +68,21 @@ function Cd-Configure([string]$Mode, [string]$Calendar = '') {
 
 # One call after another in one Chrome, with the app never restarted: tests/calls-in-a-row.sh says why.
 function Cd-Row([string]$Mode) {
-  $P = "Call detection: calls in a row ($Mode):"; $found = 0; $again = 0; $step = 0
+  $P = "Call detection: calls in a row ($Mode):"; $found = 0; $again = 0; $step = 0; $before = $null
+  Cd-Open 'http://127.0.0.1:8097/home'   # a window titled "Google Meet" that is no call, open all along
+  Start-Sleep -Seconds 5
   foreach ($s in @(
-      @('the first call (Meet)', '/call', 'Meet - abc-defg-hij', 'window'),
-      @('another Meet call in the same tab, 5 s later', '/call2', 'Meet - xyz-uvwx-rst', '5'),
-      @('then a Zoom call, 5 s later', '/zoom', 'Zoom Meeting', '5'),
-      @('then a Meet call in a new tab, the old call still on the microphone', '/call3', 'Meet - klm-nopq-tuv', 'tab'))) {
-    $what, $page, $title, $off = $s; $step++
+      @('the first call (Meet)', '/call', 'abc-defg-hij', 'window', 'stop'),
+      @('another Meet call in the same tab, 5 s later', '/call2', 'xyz-uvwx-rst', '5', 'stop'),
+      @('then a Zoom call, 5 s later', '/zoom', 'Zoom Meeting', '5', 'keep'),
+      @("then a Meet call 8 s later, the Zoom call's notes still on", '/call4', 'def-ghij-klm', '8', 'stop'),
+      @('then a Meet call in a new tab, the old call still on the microphone', '/call3', 'klm-nopq-tuv', 'tab', 'stop'))) {
+    $what, $page, $title, $off, $notes = $s; $step++   # titles without their dash: this file is read as ANSI
     $script:CdBefore = @(Cd-Ids)
     Cd-Mark
     Remove-Item $CD_PAGES -ErrorAction SilentlyContinue
-    if ($off -in 'window', 'tab') { Cd-Open "http://127.0.0.1:8097$page" }   # Chrome is open already: a new tab in front
+    if ($off -eq 'window') { Cd-Open "http://127.0.0.1:8097$page" -NewWindow }
+    elseif ($off -eq 'tab') { Cd-Open "http://127.0.0.1:8097$page" }   # a new tab in front
     else { Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8097/send?to=$page&off=$off" | Out-Null }
     if (-not (Wait-Until 40 { Cd-OnMic $title })) { Record FAIL "$P $what" "the page never got the microphone (the runner, not the app): $(Cd-Page)"; break }
     $t0 = Get-Date; $how = ''; $secs = 0
@@ -97,14 +101,20 @@ function Cd-Row([string]$Mode) {
     }
     $found++
     Record PASS "$P $what" "noticed after $secs s, trigger $((Cd-Meeting $id)[1])"
+    if ($before) {
+      if ((Cd-Meeting $before)[0] -ne 'recording') { Record PASS "$P the notes left on end with their call" ((Cd-Meeting $before) -join ' ') }
+      else { Record FAIL "$P the notes left on end with their call" "still recording; $(Cd-Last)" }
+    }
+    $before = $null
     Start-Sleep -Seconds 4
+    if ($notes -eq 'keep') { $before = $id; continue }
     W keys chord win+alt+m | Out-Null   # the meeting shortcut, as a person stops them
     if (-not (Wait-Until 15 { (Cd-Meeting $id)[0] -ne 'recording' })) { W keys chord win+alt+m | Out-Null; Wait-Until 15 { (Cd-Meeting $id)[0] -ne 'recording' } | Out-Null }
     # Still in the call that was just stopped: nothing may come up for it again.
     Start-Sleep -Seconds 9
     if (@(Cd-Log | Select-String -SimpleMatch 'call on the mic').Count -gt 1) { $again++; Record FAIL "$P a call that was stopped is left alone" "after `"$what`": $(Cd-Last)" }
   }
-  if ($found -and -not $again) { Record PASS "$P a call that was stopped is left alone" "nothing more in the 9 s after each of $found stops" }
+  if ($found -and -not $again) { Record PASS "$P a call that was stopped is left alone" "nothing more in the 9 s after each stop" }
   Cd-Close
   Start-Sleep -Seconds 3
 }

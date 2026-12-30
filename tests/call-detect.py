@@ -4,7 +4,8 @@
   call-detect.py serve PORT LOG     serves the test's pages on 127.0.0.1, in the foreground:
       /call       a page titled like a Google Meet call that takes the microphone and plays a
                   quiet tone, as a call does
-      /call2 /call3   the same with other Meet codes; /zoom titled like a Zoom call
+      /call2 /call3 /call4   the same with other Meet codes; /zoom titled like a Zoom call
+      /home       a page titled "Google Meet" that is no call, as Meet's own home page
       /send?to=/call2&off=5   the page that is open hangs up (lets go of the microphone), waits
                   that many seconds and becomes the next call, in the same tab
       /page       the same page titled "Voice typing": a browser on the mic that isn't a call
@@ -50,7 +51,7 @@ const next = async () => {
 };
 setTimeout(next, 500);
 </script>"""
-CALLS = {"/call": "Meet - abc-defg-hij", "/call2": "Meet - xyz-uvwx-rst", "/call3": "Meet - klm-nopq-tuv", "/zoom": "Zoom Meeting"}
+CALLS = {"/call": "Meet - abc-defg-hij", "/call2": "Meet – xyz-uvwx-rst", "/call3": "Meet – klm-nopq-tuv", "/call4": "Meet – def-ghij-klm", "/zoom": "Zoom Meeting"}
 EVENT_TITLE = "Release test call"
 
 
@@ -65,6 +66,8 @@ def serve(port, log):
                 body = PAGE % CALLS[url.path]
             elif url.path in ("/page", "/quiet"):
                 body = PAGE % "Voice typing"
+            elif url.path == "/home":
+                body = '<!doctype html><meta charset="utf-8"><title>Google Meet</title><body>home page, no call'
             elif url.path == "/log":
                 with open(log, "a", encoding="utf-8") as f:
                     f.write(urllib.parse.unquote(url.query) + "\n")
