@@ -180,10 +180,12 @@ crops() {
     echo "CROP $2-$1-$n $(base64 < "$RUNNER_TEMP/crop.png" | tr -d '\n')"
   done
 }
-for round in 1 2 3; do
-  source "$here/language-flag.sh"
-  crops on "$round"; crops off "$round"
-done
+sw_vers | tr '\n' ' '; sysctl -n machdep.cpu.brand_string hw.ncpu | tr '\n' ' '; uptime
+top -l 2 -n 8 -o cpu -stats pid,command,cpu 2> /dev/null | tail -n 9
+source "$here/language-flag.sh"
+source "$here/../word-limit.sh"
+word_limit_stage
+echo "after:"; uptime; top -l 2 -n 8 -o cpu -stats pid,command,cpu 2> /dev/null | tail -n 9
 exit 0
 
 # --- 4. Dictation -------------------------------------------------------------
