@@ -170,6 +170,21 @@ if wait_until 20 key_server_running; then record PASS "Fn key listener running (
 else record FAIL "Fn key listener running (MacKeyServer)" "not started: push-to-talk can't work"; fi
 ui_dump home
 
+# PROBE: only the language flag check, a few times, with the pill's corner of each screenshot in the log
+render_speech "Please send the quarterly report to the whole team before Friday afternoon."
+crops() {
+  local n
+  for n in start later gone; do
+    python3 "$here/../crop.py" "$RUNNER_TEMP/pill-flag/$1-$n.png" "$RUNNER_TEMP/crop.png"
+    echo "CROP $2-$1-$n $(base64 < "$RUNNER_TEMP/crop.png" | tr -d '\n')"
+  done
+}
+for round in 1 2 3; do
+  source "$here/language-flag.sh"
+  crops on "$round"; crops off "$round"
+done
+exit 0
+
 # --- 4. Dictation -------------------------------------------------------------
 log_before=$(wc -l < "$(app_log)" 2>/dev/null || echo 0)
 render_speech "The quick brown fox jumps over the lazy dog near the river bank." \
