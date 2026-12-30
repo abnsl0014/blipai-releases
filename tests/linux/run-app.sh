@@ -522,6 +522,13 @@ source "$here/meeting.sh"
 source "$here/call-detect.sh"
 [ -n "${CD_STAGE_DONE:-}" ] || record FAIL "Call detection: the stage ran" "it didn't get to its end (a script error? see the log above)"
 
+# --- 4h2. The dictionary card (0.5.14+): no "Fix close matches" switch, no word count ---
+# (The marker is the word-limit notice, which came in the same version.)
+if app_has 'Upgrade to transcribe this'; then
+  if app_has 'Fix close matches' || app_has 'dictionary-count'; then record FAIL "Dictionary card: only the words" "the switch or the word count is still in the build"
+  else record PASS "Dictionary card: only the words" "no switch and no word count in the build"; fi
+else record SKIP "Dictionary card: only the words" "this version still has the switch (removed in 0.5.14)"; fi
+
 # --- 4i. The word limit, and upgrading without a restart (0.5.14+): ../word-limit.sh ---
 source "$here/../word-limit.sh"
 [ -n "${WL_STAGE_DONE:-}" ] || record FAIL "Word limit: the stage ran" "it didn't get to its end (a script error? see the log above)"

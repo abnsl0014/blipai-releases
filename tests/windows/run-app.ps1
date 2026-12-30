@@ -220,7 +220,14 @@ else { Judge 'Paste last transcript (Shift+Alt+Z)' $lastText $pasted 90 | Out-Nu
 # typed nothing (run 49459298144) although 4a-4e passed in the same run.
 try { . "$PSScriptRoot/cursor-case.ps1" } catch { Record FAIL 'Cursor stage (cursor-case.ps1)' "stopped: $($_.Exception.Message)" }
 
-# 4f2. The language flag on the pill (0.5.14+): language-flag.ps1. Before 4g for the same reason: after
+# 4f1. The dictionary card (0.5.14+): no "Fix close matches" switch, no word count.
+# (The marker is the word-limit notice, which came in the same version.)
+if (App-Has 'Upgrade to transcribe this') {
+  if ((App-Has 'Fix close matches') -or (App-Has 'dictionary-count')) { Record FAIL 'Dictionary card: only the words' 'the switch or the word count is still in the build' }
+  else { Record PASS 'Dictionary card: only the words' 'no switch and no word count in the build' }
+} else { Record SKIP 'Dictionary card: only the words' 'this version still has the switch (removed in 0.5.14)' }
+
+# 4f2. The language flag beside the pill (0.5.14+): language-flag.ps1. Before 4g for the same reason: after
 # 4g and 4h the app pastes (its log says so) and the test's text box gets nothing.
 . "$PSScriptRoot/language-flag.ps1"
 

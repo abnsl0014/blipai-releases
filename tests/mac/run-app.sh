@@ -434,7 +434,14 @@ else
   record FAIL "Dictations saved to history" "$history_count entries; push-to-talk found: $has_ptt, hands-free found: $has_handsfree"
 fi
 
-# --- 4h2. The language flag on the pill (0.5.14+): language-flag.sh --------------------
+# --- 4h1. The dictionary card (0.5.14+): no "Fix close matches" switch, no word count ---
+# (The marker is the word-limit notice, which came in the same version.)
+if app_has 'Upgrade to transcribe this'; then
+  if app_has 'Fix close matches' || app_has 'dictionary-count'; then record FAIL "Dictionary card: only the words" "the switch or the word count is still in the build"
+  else record PASS "Dictionary card: only the words" "no switch and no word count in the build"; fi
+else record SKIP "Dictionary card: only the words" "this version still has the switch (removed in 0.5.14)"; fi
+
+# --- 4h2. The language flag beside the pill (0.5.14+): language-flag.sh ----------------
 source "$here/language-flag.sh"
 
 # --- 4i. Meeting notes (beta): a scripted two-person meeting (meeting.sh) ---------

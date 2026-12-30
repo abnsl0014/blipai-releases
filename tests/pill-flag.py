@@ -3,10 +3,12 @@
 
   pill-flag.py config FILE on|off    two Quick switch languages (English, Dutch) in the app's
                                      settings file, or none; the dictation language is English
-  pill-flag.py compare DURING AFTER  two screenshots (PNG) of one dictation, about 1 s and 4 s in.
-                                     Prints what is in color where the pill is (bottom middle of the
-                                     screen) in the first and gone in the second. The pill itself is
-                                     black, white and grey, so only a flag is. Exit code 0: a flag.
+  pill-flag.py compare START LATER GONE   three screenshots (PNG) of one dictation: about 1 s in,
+                                     about 4 s in, and once its text is typed and the pill is gone.
+                                     Prints what is in color left of the pill (bottom middle of the
+                                     screen), the same in the first two and gone in the third. The pill
+                                     itself is black, white and grey, so only the flag in its circle
+                                     is. Exit code 0: a flag, there for the whole dictation.
 """
 import json
 import struct
@@ -59,29 +61,38 @@ def read_png(path):
     return width, height, step, depth // 8, rows
 
 
-def compare(during, after):
-    w, h, step, wide, a = read_png(during)
-    w2, h2, step2, wide2, b = read_png(after)
-    if (w, h) != (w2, h2):
+def compare(start, later, gone):
+    shots = [read_png(p) for p in (start, later, gone)]
+    w, h = shots[0][:2]
+    if any(s[:2] != (w, h) for s in shots):
         raise SystemExit("the screenshots differ in size")
-    hits = []
+
+    def pixel(shot, x, y):
+        _, _, step, wide, rows = shot
+        return [rows[y][x * step + i * wide] for i in range(3)]
+
+    def differ(p, q):
+        return max(abs(m - n) for m, n in zip(p, q))
+
+    first, stayed = [], []
     for y in range(h * 3 // 4, h):
-        for x in range(w // 2 - w // 16, w // 2 + w // 16):
-            p = [a[y][x * step + i * wide] for i in range(3)]
-            if max(p) - min(p) < 60:
-                continue
-            q = [b[y][x * step2 + i * wide2] for i in range(3)]
-            # What it became is the pill (the flag closes inside it), not wallpaper the wider pill's
-            # edge had covered.
-            if max(q) - min(q) < 30 and max(abs(m - n) for m, n in zip(p, q)) >= 40:
-                hits.append((x, y))
-    if not hits:
-        print(f"no color came and went where the pill is ({w}x{h})")
+        for x in range(w // 2 - w // 10, w // 2):
+            p = pixel(shots[0], x, y)
+            if max(p) - min(p) < 60 or differ(p, pixel(shots[2], x, y)) < 40:
+                continue   # no color, or it is there without the pill too (wallpaper)
+            first.append((x, y))
+            if differ(p, pixel(shots[1], x, y)) < 24:
+                stayed.append((x, y))
+    if not first:
+        print(f"no color beside the pill ({w}x{h})")
         return False
-    xs, ys = [p[0] for p in hits], [p[1] for p in hits]
+    xs, ys = [p[0] for p in first], [p[1] for p in first]
     bw, bh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
-    print(f"{len(hits)} colored pixels in {bw}x{bh} at {min(xs)},{min(ys)} of {w}x{h}, gone 3 s later")
-    return len(hits) >= 40 and bw <= w // 24 and bh <= h // 24
+    print(f"{len(first)} colored pixels in {bw}x{bh} at {min(xs)},{min(ys)} of {w}x{h}, "
+          f"{len(stayed)} of them the same 3 s later, gone with the pill")
+    # The circle with the pill's edge is about 50x32 points; a few pixels of its edges over a bright
+    # wallpaper can count as well, a flag is far more.
+    return len(stayed) >= 60 and len(stayed) >= 0.9 * len(first) and bw <= max(64, w // 24) and bh <= max(48, h // 24)
 
 
 if __name__ == "__main__":

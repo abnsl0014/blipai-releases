@@ -49,7 +49,7 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | The app | `run-app.sh` | See below. |
 | Cursor-aware first letter | `cursor-case.sh` (from `run-app.sh`) | See "Cursor-aware first letter" below. |
 | Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
-| Language flag | `language-flag.sh` (from `run-app.sh`), `../pill-flag.py` | With two Quick switch languages the pill shows the active one's flag for about 2.5 s: a real dictation, a screenshot 1 s in and one 3 s later, compared where the pill is. With one language there is no color there. Both dictations must type their text. |
+| Language flag | `language-flag.sh` (from `run-app.sh`), `../pill-flag.py` | With two Quick switch languages the active one's flag sits in a circle left of the pill for the whole dictation: a real dictation with a screenshot 1 s in, one 3 s later and one when the pill is gone, compared there. With one language there is no color there. Both dictations must type their text. |
 | Call detection | `call-detect.sh` (from `run-app.sh`), `../call-detect.py`, `click.swift`, `ui-where.applescript` | See "Call detection" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 

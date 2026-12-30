@@ -1,4 +1,4 @@
-# The language flag on the dictation pill (0.5.14+). Dot-sourced by run-app.ps1, signed in: the
+# The language flag beside the dictation pill (0.5.14+). Dot-sourced by run-app.ps1, signed in: the
 # same two dictations as tests/mac/language-flag.sh. The screenshots stay on the runner.
 function Flag-Dictation([string]$Mode, [string]$Label) {   # returns @{ Seen; Note }
   $dir = Join-Path $env:RUNNER_TEMP 'pill-flag'; New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -10,25 +10,27 @@ function Flag-Dictation([string]$Mode, [string]$Label) {   # returns @{ Seen; No
   Focus-Target
   W keys down ctrl | Out-Null; W keys down win | Out-Null
   Start-Sleep -Milliseconds 700
-  W screenshot (Join-Path $dir "$Mode-during.png") | Out-Null
+  W screenshot (Join-Path $dir "$Mode-start.png") | Out-Null
   Speak $phrase
   Start-Sleep -Seconds 1
-  W screenshot (Join-Path $dir "$Mode-after.png") | Out-Null
+  W screenshot (Join-Path $dir "$Mode-later.png") | Out-Null
   W keys up win | Out-Null; W keys up ctrl | Out-Null
   Watch-Front
   $text = Wait-Text 30
+  Start-Sleep -Seconds 2
+  W screenshot (Join-Path $dir "$Mode-gone.png") | Out-Null
   if (-not $text) {   # what the app made of it: its message, and its capture lines (outcome, levels, timings)
     Ui-Dump "flag-$Mode-nothing-typed"
     Record INFO "Language flag: the app showed ($Label)" "$(Ui-Text "flag-$Mode-nothing-typed")".Substring(0, [math]::Min(200, "$(Ui-Text "flag-$Mode-nothing-typed")".Length))
   }
   Judge "Language flag: dictation types its text ($Label)" $phrase $text | Out-Null
-  $note = "$(python $tool compare (Join-Path $dir "$Mode-during.png") (Join-Path $dir "$Mode-after.png") 2>&1)"
+  $note = "$(python $tool compare (Join-Path $dir "$Mode-start.png") (Join-Path $dir "$Mode-later.png") (Join-Path $dir "$Mode-gone.png") 2>&1)"
   @{ Seen = ($LASTEXITCODE -eq 0); Note = $note }
 }
 # Text from the settings page: the build scrambles the strings in .js files, so those can't be looked for.
 if (App-Has 'Blip shows the flag of the language in use') {
   $r = Flag-Dictation on 'two languages'
-  Record $(if ($r.Seen) { 'PASS' } else { 'FAIL' }) 'Language flag: shows as the dictation starts, then goes' $r.Note
+  Record $(if ($r.Seen) { 'PASS' } else { 'FAIL' }) 'Language flag: beside the pill for the whole dictation' $r.Note
   $r = Flag-Dictation off 'one language'
   Record $(if ($r.Seen) { 'FAIL' } else { 'PASS' }) 'Language flag: none for people with one language' $r.Note
   $l = App-Log
