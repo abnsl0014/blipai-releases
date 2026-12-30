@@ -1,6 +1,6 @@
 # The language flag beside the dictation pill (0.5.14+). Dot-sourced by run-app.ps1, signed in: the
 # same two dictations as tests/mac/language-flag.sh. The screenshots stay on the runner.
-function Flag-Dictation([string]$Mode, [string]$Label) {   # returns @{ Seen; Note }
+function Flag-Dictation([string]$Mode, [string]$Label) {   # returns @{ Seen; None; Note }
   $dir = Join-Path $env:RUNNER_TEMP 'pill-flag'; New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $tool = Join-Path $PSScriptRoot '..\pill-flag.py'; $phrase = $phrases[1]
   Stop-App | Out-Null; Start-Sleep -Seconds 1
@@ -25,14 +25,14 @@ function Flag-Dictation([string]$Mode, [string]$Label) {   # returns @{ Seen; No
   }
   Judge "Language flag: dictation types its text ($Label)" $phrase $text | Out-Null
   $note = "$(python $tool compare (Join-Path $dir "$Mode-start.png") (Join-Path $dir "$Mode-later.png") (Join-Path $dir "$Mode-gone.png") 2>&1)"
-  @{ Seen = ($LASTEXITCODE -eq 0); Note = $note }
+  @{ Seen = ($LASTEXITCODE -eq 0); None = ($LASTEXITCODE -eq 1); Note = $note }
 }
 # Text from the settings page: the build scrambles the strings in .js files, so those can't be looked for.
 if (App-Has 'Blip shows the flag of the language in use') {
   $r = Flag-Dictation on 'two languages'
   Record $(if ($r.Seen) { 'PASS' } else { 'FAIL' }) 'Language flag: beside the pill for the whole dictation' $r.Note
   $r = Flag-Dictation off 'one language'
-  Record $(if ($r.Seen) { 'FAIL' } else { 'PASS' }) 'Language flag: none for people with one language' $r.Note
+  Record $(if ($r.None) { 'PASS' } else { 'FAIL' }) 'Language flag: none for people with one language' $r.Note
   $l = App-Log
   if ($l) {
     Write-Host '::group::App log: the last dictations'

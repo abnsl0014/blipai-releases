@@ -8,7 +8,8 @@
                                      Prints what is in color left of the pill (bottom middle of the
                                      screen), the same in the first two and gone in the third. The pill
                                      itself is black, white and grey, so only the flag in its circle
-                                     is. Exit code 0: a flag, there for the whole dictation.
+                                     is. Exit code 0: a flag, there for the whole dictation; 1: none; 2: no
+                                     pill on the screenshots.
 """
 import json
 import struct
@@ -74,26 +75,36 @@ def compare(start, later, gone):
     def differ(p, q):
         return max(abs(m - n) for m, n in zip(p, q))
 
-    first, stayed = [], []
     # Not the taskbar's rows: its icons come and go too (one did, on Windows 2025, with and without a flag).
-    for y in range(h * 3 // 4, h - max(48, h // 16)):
-        for x in range(w // 2 - w // 10, w // 2):
-            p = pixel(shots[0], x, y)
-            if max(p) - min(p) < 60 or differ(p, pixel(shots[2], x, y)) < 40:
-                continue   # no color, or it is there without the pill too (wallpaper)
-            first.append((x, y))
-            if differ(p, pixel(shots[1], x, y)) < 24:
-                stayed.append((x, y))
-    if not first:
-        print(f"no color beside the pill ({w}x{h})")
-        return False
-    xs, ys = [p[0] for p in first], [p[1] for p in first]
-    bw, bh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
-    print(f"{len(first)} colored pixels in {bw}x{bh} at {min(xs)},{min(ys)} of {w}x{h}, "
-          f"{len(stayed)} of them the same 3 s later, gone with the pill")
+    rows = range(h * 3 // 4, h - max(48, h // 16))
+    left, right = w // 2 - w // 10, w // 2 + w // 25
+    colored, dark = [[], []], [0, 0]
+    for y in rows:
+        for x in range(left, right):
+            q = pixel(shots[2], x, y)
+            for n in (0, 1):
+                p = pixel(shots[n], x, y)
+                if max(p) < 48 and differ(p, q) >= 10:
+                    dark[n] += 1            # the pill (or its circle) over what is there without it
+                if x < w // 2 and max(p) - min(p) >= 60 and differ(p, q) >= 40:
+                    colored[n].append((x, y))
+    # The pill is up at once, but a screenshot 1 s after the key can still be ahead of it on a slow runner.
+    up = [d >= 400 for d in dark]
+    first, second = (set(c) for c in colored)
+    note = (f"pill {'up' if up[0] else 'NOT up'} 1 s in and {'up' if up[1] else 'NOT up'} 3 s later; "
+            f"colored pixels beside it {len(first)} and {len(second)}, {len(first & second)} in the same place ({w}x{h})")
+    if second:
+        xs, ys = [p[0] for p in second], [p[1] for p in second]
+        bw, bh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        note += f", {bw}x{bh} at {min(xs)},{min(ys)}"
+    print(note)
+    if not up[1]:
+        sys.exit(2)   # nothing to say about the flag
     # The circle with the pill's edge is about 50x32 points; a few pixels of its edges over a bright
     # wallpaper can count as well, a flag is far more.
-    return len(stayed) >= 60 and len(stayed) >= 0.9 * len(first) and bw <= max(64, w // 24) and bh <= max(48, h // 24)
+    if len(second) < 60 or bw > max(64, w // 24) or bh > max(48, h // 24):
+        return False
+    return not up[0] or len(first & second) >= 0.9 * max(len(first), len(second))
 
 
 if __name__ == "__main__":

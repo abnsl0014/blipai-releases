@@ -4,7 +4,7 @@
 # in, one 3 s later and one when the pill is gone, compared there (../pill-flag.py), and the text it
 # types. The screenshots stay on the runner.
 # shellcheck shell=bash disable=SC2154
-flag_dictation() {  # flag_dictation on|off → FLAG_SEEN (yes/no), FLAG_NOTE, FLAG_TEXT
+flag_dictation() {  # flag_dictation on|off → FLAG_SEEN (yes/no/unknown), FLAG_NOTE, FLAG_TEXT
   local phrase="Please send the quarterly report to the whole team before Friday afternoon." dir="$RUNNER_TEMP/pill-flag"
   mkdir -p "$dir"
   quit_app || pkill -9 -x "$APP_PROCESS"; sleep 1
@@ -22,8 +22,8 @@ flag_dictation() {  # flag_dictation on|off → FLAG_SEEN (yes/no), FLAG_NOTE, F
   FLAG_TEXT=$(wait_text 30)
   sleep 2
   screencapture -x "$dir/$1-gone.png"
-  FLAG_SEEN=no
-  FLAG_NOTE=$(python3 "$here/../pill-flag.py" compare "$dir/$1-start.png" "$dir/$1-later.png" "$dir/$1-gone.png" 2>&1) && FLAG_SEEN=yes
+  FLAG_NOTE=$(python3 "$here/../pill-flag.py" compare "$dir/$1-start.png" "$dir/$1-later.png" "$dir/$1-gone.png" 2>&1)
+  case $? in 0) FLAG_SEEN=yes;; 1) FLAG_SEEN=no;; *) FLAG_SEEN=unknown;; esac
   judge "Language flag: dictation types its text ($2)" "$phrase" "$FLAG_TEXT"
 }
 # Text from the settings page: the build scrambles the strings in .js files, so those can't be looked for.
