@@ -172,6 +172,7 @@ ui_dump home
 
 # PROBE: only the language flag check, a few times, with the pill's corner of each screenshot in the log
 render_speech "Please send the quarterly report to the whole team before Friday afternoon."
+asar="$APP/Contents/Resources/app.asar"; app_has() { grep -qaF -- "$1" "$asar"; }
 crops() {
   local n
   for n in start later gone; do
