@@ -33,6 +33,9 @@ cd_click() {  # a real click where there is a pointer to move (X11); AT-SPI's pr
   else press "$1" "Blip AI Meeting"; fi
 }
 
+cd_stop_notes() { chord super+alt+m; }   # the meeting shortcut, as a person stops them
+source "$here/../calls-in-a-row.sh"
+
 # --- the stage, the same steps on Mac and Linux ----------------------------------------------
 # Lines of the app's log since cd_mark, and what the popup shows.
 cd_mark() { CD_MARK=$(wc -l < "$(app_log)" 2> /dev/null | tr -d ' '); CD_MARK=${CD_MARK:-0}; }
@@ -137,6 +140,8 @@ call_stage() {
   cd_close
   sleep 5
 
+  cd_row ask
+
   # 2. "Start notes automatically", with a calendar whose meeting starts in 95 s.
   curl -fsS "$base/event?in=95" > /dev/null
   cd_configure auto "$base/cal.ics"
@@ -160,6 +165,8 @@ call_stage() {
     else record FAIL "$P an automatic start nobody spoke in keeps nothing" "$(cd_meeting "$id"); $(cd_last)"; fi
   else record FAIL "$P starts by itself when set to" "no meeting 60 s after Chrome took the microphone; app logged: $(cd_last)"; cd_close; fi
 
+  cd_row auto
+
   # 3. "Do nothing": the rest of the test runs without it.
   cd_configure off
   cd_open "$base/call"
@@ -169,7 +176,7 @@ call_stage() {
   cd_close
   kill $server 2> /dev/null
   echo "::group::App log: call detection"
-  grep -a -E 'call on the mic|call watch|popup:|calendar:|the call ended' "$(app_log)" 2> /dev/null | tail -n 40 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
+  grep -a -E 'on the mic|call watch|popup:|calendar:|the call ended' "$(app_log)" 2> /dev/null | tail -n 40 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g'
   echo "::endgroup::"
 }
 CD_STAGE_DONE=

@@ -39,6 +39,7 @@ on:
       - "tests/meeting-*"
       - "tests/word-limit*"
       - "tests/call-detect.py"
+      - "tests/calls-in-a-row.sh"
       - "tests/pill-flag.py"
       - ".github/workflows/mac-release-test.yml"
 

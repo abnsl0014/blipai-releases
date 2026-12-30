@@ -221,7 +221,7 @@ failures: a real mic isn't played through the computer.
 ### Call detection
 
 `call-detect.sh` runs after the meeting notes check, on 0.5.14 and later (it looks for
-`meeting-notes/detect` in the app). `tests/call-detect.py` serves two pages on 127.0.0.1, and a
+`meeting-notes/detect` in the app). `tests/call-detect.py` serves the pages on 127.0.0.1, and a
 real Chrome window opens them and takes the real microphone, as a call in a browser does. Google
 Meet itself needs an account, so a page titled as Meet titles a call stands in for it: the app
 sees the same two things, Chrome on the microphone and the window's title.
@@ -235,6 +235,15 @@ sees the same two things, Chrome on the microphone and the window's title.
    click (`trigger: auto-detected`), named after the calendar's meeting. Chrome closes; nobody
    spoke, so nothing is kept.
 3. **"Do nothing"**: 20 s into a call, no popup.
+
+**Calls in a row** (`../calls-in-a-row.sh`; Windows has its own copy in `call-detect.ps1`) runs after
+1 and again after 2, in one Chrome with the app never restarted: a Meet call, another Meet call in
+the same tab 5 s later, a Zoom call 5 s after that, then a Meet call in a new tab while the old one
+still holds the microphone. Notes start in each, are stopped with the shortcut while the call is
+still open, and nothing may come up again for the call that was just stopped. The steps above
+close Chrome and restart the app in between, and so passed on a 0.5.14 draft that found only the
+first call after each launch. Desktops that hide window titles (GNOME and KDE on Wayland) run the
+first three, in "Ask me" only.
 
 The settings are written to the app's settings file with the app closed. Connecting a calendar in
 the Meetings tab is covered by the app's own tests, not here.

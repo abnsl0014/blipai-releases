@@ -4,6 +4,9 @@
   call-detect.py serve PORT LOG     serves the test's pages on 127.0.0.1, in the foreground:
       /call       a page titled like a Google Meet call that takes the microphone and plays a
                   quiet tone, as a call does
+      /call2 /call3   the same with other Meet codes; /zoom titled like a Zoom call
+      /send?to=/call2&off=5   the page that is open hangs up (lets go of the microphone), waits
+                  that many seconds and becomes the next call, in the same tab
       /page       the same page titled "Voice typing": a browser on the mic that isn't a call
       /quiet      "Voice typing" without the tone, for desktops that hide window titles: there,
                   sound both ways is the only sign of a call in a browser
@@ -32,29 +35,44 @@ navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
   window.stream = s;
   // Not even a silent AudioContext on /quiet: Chrome keeps its playback stream open once there is one.
   if (location.pathname !== '/quiet') {
-    const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
+    const c = window.sound = new AudioContext(), o = c.createOscillator(), g = c.createGain();
     g.gain.value = 0.003; o.frequency.value = 220; o.connect(g).connect(c.destination); o.start();
   }
   say('on the microphone (' + s.getAudioTracks()[0].label + ')');
 }).catch((e) => say('no microphone: ' + e.name + ' ' + e.message));
+const next = async () => {
+  const go = await fetch('/go').then((r) => r.json()).catch(() => ({}));
+  if (!go.to) return setTimeout(next, 500);
+  if (window.stream) stream.getTracks().forEach((t) => t.stop());
+  if (window.sound) sound.close();
+  say('left the call');
+  setTimeout(() => { location.href = go.to; }, go.off * 1000);
+};
+setTimeout(next, 500);
 </script>"""
+CALLS = {"/call": "Meet - abc-defg-hij", "/call2": "Meet - xyz-uvwx-rst", "/call3": "Meet - klm-nopq-tuv", "/zoom": "Zoom Meeting"}
 EVENT_TITLE = "Release test call"
 
 
 def serve(port, log):
-    state = {"start": None}
+    state = {"start": None, "go": None}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
             body, kind = "", "text/html; charset=utf-8"
-            if url.path == "/call":
-                body = PAGE % "Meet - abc-defg-hij"
+            if url.path in CALLS:
+                body = PAGE % CALLS[url.path]
             elif url.path in ("/page", "/quiet"):
                 body = PAGE % "Voice typing"
             elif url.path == "/log":
                 with open(log, "a", encoding="utf-8") as f:
                     f.write(urllib.parse.unquote(url.query) + "\n")
+            elif url.path == "/send":
+                q = urllib.parse.parse_qs(url.query)
+                state["go"] = {"to": q["to"][0], "off": int(q["off"][0])}
+            elif url.path == "/go":
+                kind, body, state["go"] = "application/json", json.dumps(state["go"] or {}), None
             elif url.path == "/event":
                 state["start"] = int(time.time()) + int(urllib.parse.parse_qs(url.query)["in"][0])
                 body = str(state["start"])

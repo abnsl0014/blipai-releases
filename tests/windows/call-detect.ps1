@@ -66,6 +66,49 @@ function Cd-Configure([string]$Mode, [string]$Calendar = '') {
   Start-Sleep -Seconds 12   # it starts watching 5 s after launch
 }
 
+# One call after another in one Chrome, with the app never restarted: tests/calls-in-a-row.sh says why.
+function Cd-Row([string]$Mode) {
+  $P = "Call detection: calls in a row ($Mode):"; $found = 0; $again = 0; $step = 0
+  foreach ($s in @(
+      @('the first call (Meet)', '/call', 'Meet - abc-defg-hij', 'window'),
+      @('another Meet call in the same tab, 5 s later', '/call2', 'Meet - xyz-uvwx-rst', '5'),
+      @('then a Zoom call, 5 s later', '/zoom', 'Zoom Meeting', '5'),
+      @('then a Meet call in a new tab, the old call still on the microphone', '/call3', 'Meet - klm-nopq-tuv', 'tab'))) {
+    $what, $page, $title, $off = $s; $step++
+    $script:CdBefore = @(Cd-Ids)
+    Cd-Mark
+    Remove-Item $CD_PAGES -ErrorAction SilentlyContinue
+    if ($off -in 'window', 'tab') { Cd-Open "http://127.0.0.1:8097$page" }   # Chrome is open already: a new tab in front
+    else { Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8097/send?to=$page&off=$off" | Out-Null }
+    if (-not (Wait-Until 40 { Cd-OnMic $title })) { Record FAIL "$P $what" "the page never got the microphone (the runner, not the app): $(Cd-Page)"; break }
+    $t0 = Get-Date; $how = ''; $secs = 0
+    if ($Mode -eq 'ask') {
+      if (Wait-Until 45 { Cd-Logged 'popup: call' }) {
+        $secs = [int]((Get-Date) - $t0).TotalSeconds
+        Start-Sleep -Seconds 1
+        $how = "$(W uia-press $APP_PROCESS 'Start notes' --until-gone)"
+        Wait-Until 25 { [bool](Cd-New) } | Out-Null
+      }
+    } elseif (Wait-Until 45 { [bool](Cd-New) }) { $secs = [int]((Get-Date) - $t0).TotalSeconds }
+    $id = Cd-New
+    if (-not $id) {
+      Record FAIL "$P $what" "$(if (Cd-Logged 'popup: call') { "popup shown, but no notes after the click: $how" } else { 'not noticed 45 s after Chrome took the microphone' }); app logged: $(Cd-Last)"
+      Screenshot "calls-in-a-row-$Mode-$step"; continue
+    }
+    $found++
+    Record PASS "$P $what" "noticed after $secs s, trigger $((Cd-Meeting $id)[1])"
+    Start-Sleep -Seconds 4
+    W keys chord win+alt+m | Out-Null   # the meeting shortcut, as a person stops them
+    if (-not (Wait-Until 15 { (Cd-Meeting $id)[0] -ne 'recording' })) { W keys chord win+alt+m | Out-Null; Wait-Until 15 { (Cd-Meeting $id)[0] -ne 'recording' } | Out-Null }
+    # Still in the call that was just stopped: nothing may come up for it again.
+    Start-Sleep -Seconds 9
+    if (@(Cd-Log | Select-String -SimpleMatch 'call on the mic').Count -gt 1) { $again++; Record FAIL "$P a call that was stopped is left alone" "after `"$what`": $(Cd-Last)" }
+  }
+  if ($found -and -not $again) { Record PASS "$P a call that was stopped is left alone" "nothing more in the 9 s after each of $found stops" }
+  Cd-Close
+  Start-Sleep -Seconds 3
+}
+
 function Call-Stage {
   $P = 'Call detection:'; $base = 'http://127.0.0.1:8097'
   if (-not (App-Has '"detect":{"files":')) { Record SKIP "$P popup, automatic start, calendar" 'this version has no call detection (added in 0.5.14)'; return }
@@ -127,6 +170,8 @@ function Call-Stage {
   Cd-Close
   Start-Sleep -Seconds 5
 
+  Cd-Row ask
+
   # 2. "Start notes automatically", with a calendar whose meeting starts in 95 s.
   Invoke-WebRequest -UseBasicParsing "$base/event?in=95" | Out-Null
   Cd-Configure auto "$base/cal.ics"
@@ -148,6 +193,8 @@ function Call-Stage {
     else { Record FAIL "$P an automatic start nobody spoke in keeps nothing" "$((Cd-Meeting $id) -join ' '); $(Cd-Last)" }
   } else { Record FAIL "$P starts by itself when set to" "no meeting 60 s after Chrome took the microphone; app logged: $(Cd-Last)"; Cd-Close }
 
+  Cd-Row auto
+
   # 3. "Do nothing": the rest of the test runs without it.
   Cd-Configure off
   Cd-Open "$base/call"
@@ -165,7 +212,7 @@ finally {
   $l = App-Log
   if ($l) {
     Write-Host '::group::App log: call detection'
-    Select-String -Path $l -Pattern 'call on the mic|call watch|popup:|calendar:|the call ended' | Select-Object -Last 40 | ForEach-Object { $_.Line -replace '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>' } | Write-Host
+    Select-String -Path $l -Pattern 'on the mic|call watch|popup:|calendar:|the call ended' | Select-Object -Last 40 | ForEach-Object { $_.Line -replace '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>' } | Write-Host
     Write-Host '::endgroup::'
   }
 }

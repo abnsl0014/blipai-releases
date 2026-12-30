@@ -33,6 +33,7 @@ on:
       - "tests/meeting-*"
       - "tests/word-limit*"
       - "tests/call-detect.py"
+      - "tests/calls-in-a-row.sh"
       - ".github/workflows/linux-release-test.yml"
 
 permissions:
