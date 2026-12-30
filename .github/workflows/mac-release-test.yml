@@ -50,7 +50,7 @@ permissions:
 
 # One run at a time: every run signs in to the same test account.
 concurrency:
-  group: mac-flag-probe
+  group: mac-flag-probe-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:
