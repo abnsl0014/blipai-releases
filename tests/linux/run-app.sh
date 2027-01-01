@@ -531,6 +531,21 @@ else record FAIL "Dictations saved to history" "$n entries; push-to-talk found: 
 # 4g. Meeting notes (meeting.sh: it records INFO and returns on jobs and builds without them).
 source "$here/meeting.sh"
 
+# 4h. Call detection and calendar (0.5.14+; call-detect.sh).
+source "$here/call-detect.sh"
+[ -n "${CD_STAGE_DONE:-}" ] || record FAIL "Call detection: the stage ran" "it didn't get to its end (a script error? see the log above)"
+
+# --- 4h2. The dictionary card (0.5.14+): no "Fix close matches" switch, no word count ---
+# (The marker is the word-limit notice, which came in the same version.)
+if app_has 'Upgrade to transcribe this'; then
+  if app_has 'Fix close matches' || app_has 'dictionary-count'; then record FAIL "Dictionary card: only the words" "the switch or the word count is still in the build"
+  else record PASS "Dictionary card: only the words" "no switch and no word count in the build"; fi
+else record SKIP "Dictionary card: only the words" "this version still has the switch (removed in 0.5.14)"; fi
+
+# --- 4i. The word limit, and upgrading without a restart (0.5.14+): ../word-limit.sh ---
+source "$here/../word-limit.sh"
+[ -n "${WL_STAGE_DONE:-}" ] || record FAIL "Word limit: the stage ran" "it didn't get to its end (a script error? see the log above)"
+
 # --- 5. The session ends while the app runs -----------------------------------------
 # End this session on the server (scope=local: only this runner's session, never the
 # account's other devices), then give the running app an expired access token, as after
@@ -557,7 +572,8 @@ key up super; key up ctrl
 sleep 3
 ui_dump signed-out-after
 seen=$(cat "$OUT/ui-signed-out.txt" "$OUT/ui-signed-out-after.txt" 2>/dev/null | grep -v '^== window' | grep -iE "sign|session|expired|log ?in|fail|error" | head -n 2 | paste -sd'|' | cut -c1-200)
-if app_has 'id="status-action"'; then
+# By the notice's own words, not its button: 0.5.14 has a button on Linux too, for the word limit.
+if app_has 'sign in to keep dictating'; then
   if grep -qiE "signed out|sign in to keep" <<< "$seen"; then record PASS "Session ended: 'You're signed out' notice" "$seen"
   else record FAIL "Session ended: 'You're signed out' notice" "overlay showed: ${seen:-nothing readable}"; fi
 else

@@ -24,6 +24,8 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | Cursor-aware first letter | `cursor-case.ps1` (from `run-app.ps1`), `wtool caret` | See "Cursor-aware first letter" below. |
 | Languages | `languages.ps1` (from `run-app.ps1`), `../languages/` | Dictation in five languages on Auto-detect, and the app's language detector on its own. See `../languages/README.md`. |
 | Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
+| Language flag | `language-flag.ps1` (from `run-app.ps1`), `../pill-flag.py` | With two Quick switch languages the active one's flag sits in a circle left of the pill for the whole dictation: a real dictation with a screenshot 1 s in, one 3 s later and one when the pill is gone, compared there. With one language there is no color there. Both dictations must type their text. |
+| Call detection | `call-detect.ps1` (from `run-app.ps1`), `../call-detect.py` | See "Call detection" below. |
 | Report | `report.ps1` | The job summary; fails the job if any check failed. |
 
 `run-app.ps1` checks, in order:
@@ -54,6 +56,19 @@ judged only when the Worker reports its verdict (`case=…`); before it is deplo
 Then an INFO probe with `wtool caret`: what UI Automation sees just before the cursor in
 Notepad and in Chrome (a textarea and a contenteditable box), the input a Windows reader
 would need (`uia-caret-probe.txt`).
+
+### Call detection
+
+`call-detect.ps1` runs after the meeting notes check, on 0.5.14 and later: the same steps as on
+the Mac (see [the Mac README](../mac/README.md#call-detection)). It also checks that the popup
+doesn't become the front window, and that the first real mouse click on "Start notes" counts,
+since Windows drops real clicks on some windows that can't take the focus.
+
+### Word limit
+
+`word-limit.ps1` (0.5.14+): the same steps as the Mac's (see [the Mac README](../mac/README.md#word-limit)),
+with the same stand-in server. Upgrade is clicked with the mouse and then, if that does nothing, with a
+click posted to the window; "Overlay's 'Upgrade' button takes a mouse click" says which one worked.
 
 ### Meeting notes
 

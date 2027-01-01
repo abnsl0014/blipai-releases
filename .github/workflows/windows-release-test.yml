@@ -39,6 +39,9 @@ on:
       - "tests/languages/**"
       - "!tests/windows/bench/**"
       - "tests/meeting-*"
+      - "tests/word-limit*"
+      - "tests/call-detect.py"
+      - "tests/pill-flag.py"
       - ".github/workflows/windows-release-test.yml"
 
 permissions:

@@ -5,6 +5,9 @@ readers use). The app is started with --force-renderer-accessibility so Chromium
   atspi.py text APP [WINDOW]     the text of every element in APP's windows (or one window)
   atspi.py press APP LABEL [WINDOW]
                                  press the first button whose name contains LABEL
+  atspi.py where APP LABEL [WINDOW]
+                                 "X Y WX WY", the middle of that button on the screen (X11) and
+                                 inside its window, for a real mouse click there
   atspi.py windows APP           the names of APP's windows
   atspi.py save-as APP PATH      in APP's save dialog, type PATH as the name and press Save
   atspi.py portal-dialog         the text of the desktop portal's consent dialog, if one is up
@@ -199,6 +202,20 @@ def main():
                     print(f"found \"{node.name}\" but it can't be pressed: {e}")
                     return 1
         print(f'no button "{label}" in windows {names}')
+        return 2
+    elif cmd == "where":
+        label = sys.argv[3]
+        only = sys.argv[4] if len(sys.argv) > 4 else None
+        for w in windows(app, only):
+            for node in walk(w):
+                try:
+                    if node.getRoleName() in ("push button", "button") and label.lower() in (node.name or "").lower():
+                        e = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                        i = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+                        print(e.x + e.width // 2, e.y + e.height // 2, i.x + i.width // 2, i.y + i.height // 2)
+                        return 0
+                except Exception:
+                    continue
         return 2
     elif cmd == "save-as":
         # GTK's save dialog (what Electron shows on Linux): type the path into its name

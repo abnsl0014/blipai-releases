@@ -125,9 +125,13 @@ static class WTool
             if (File.Exists(file + ".clear")) {
                 try { File.Delete(file + ".clear"); } catch { }
                 box.Clear();
+                if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
                 form.Activate();
                 box.Focus();
             }
+            // A window activated while minimized comes back in front with no cursor in its box, and
+            // whatever the app pastes is lost: put the cursor back, as any editor does.
+            if (Form.ActiveForm == form && form.WindowState != FormWindowState.Minimized && !box.Focused) box.Focus();
         };
         timer.Start();
         form.Shown += (s, e) => { form.Activate(); box.Focus(); };

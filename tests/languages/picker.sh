@@ -43,14 +43,20 @@ picker_window_text() { grep -v '^== window' "$OUT/ui-$1.txt" | awk 'NF' | head -
 onboarding_languages_mac() {
   local i
   picker_in_build || return 0
-  for i in 1 2 3 4 5; do
+  for i in 1 2 3 4 5 6 7; do
     ui_dump onboarding-languages
     grep -qF "$PICKER_TITLE" "$OUT/ui-onboarding-languages.txt" && { onboarding_languages; return; }
     grep -qiF "push-to-talk key" "$OUT/ui-onboarding-languages.txt" && break
+    # The permissions screen: "Allow" for pasting, then for the microphone (the runner has
+    # granted both), and only then does Continue work.
+    if grep -qF "Grant the necessary permissions" "$OUT/ui-onboarding-languages.txt"; then
+      { picker_press Allow; sleep 3; picker_press Allow; sleep 3; } > "$OUT/onboarding-allow.txt"
+    fi
     picker_press Continue > "$OUT/onboarding-press-$i.txt"
     sleep 3
   done
-  record FAIL "Languages: onboarding asks which ones" "not reached; showing: $(picker_window_text onboarding-languages)"
+  screenshot onboarding-languages-stuck
+  record FAIL "Languages: onboarding asks which ones" "not reached; showing: $(grep -vE '^(== window|Welcome to|Sign up|Permissions|Set up|Try it|Action Mode|›)' "$OUT/ui-onboarding-languages.txt" | awk 'NF' | head -n 8 | paste -sd'|' - | cut -c1-300); presses: $(cat "$OUT"/onboarding-allow.txt "$OUT"/onboarding-press-*.txt 2> /dev/null | sort | uniq -c | paste -sd';' - | cut -c1-300)"
 }
 onboarding_languages() {
   local said got

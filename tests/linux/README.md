@@ -37,6 +37,7 @@ Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes]
 | Step | Script | Checks |
 |---|---|---|
 | The voice | workflow `voice` job | macOS's `say` speaks `phrases.txt` into WAV files (the Mac test's voice), and the meeting's turns (`../meeting-script.json`) as `meeting-<sha1>.wav` in the Mac meeting test's voices. |
+| The voice, reused | workflow `speech` job, `reuse-speech.sh` | Takes the files from an earlier run when it has every text (they are named by the text), so no Mac is needed. |
 | Self-check | `selfcheck.sh` | The test's own helpers, before anything runs: `version_at_least`, which gates the meeting stage. |
 | Release files | `select-release.sh` | Downloads `Blip-AI-<version>.AppImage` (what `/download/linux` points to) and `latest-linux.yml`. |
 | Updater files | `verify-release.sh` | `latest-linux.yml` names this version; the AppImage has the size and sha512 it gives; it's an x86_64 executable. |
@@ -61,17 +62,24 @@ Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes]
 4. **Dictation into the text box:** push-to-talk (hold Ctrl+Super), hands-free
    (Ctrl+Super+Space), filler words, Esc, Paste last transcript (Shift+Alt+Z), a failed
    transcription kept as a Missed item with Save audio and Retry, and history.
-   Then, on the meeting jobs, **meeting notes** (`meeting.sh`, below).
+   Then, on the meeting jobs, **meeting notes** (`meeting.sh`, below) and **call detection**
+   (`call-detect.sh`, below).
 5. **Session ended** while the app runs: the "You're signed out" notice where the build has it,
    otherwise what the overlay shows.
 6. **Quit** (SIGTERM, as at logout): the app, its key listener and its AppImage mount go away,
    and relaunching with the ended session asks to sign in.
 
+## Word limit
+
+`../word-limit.sh` (0.5.14+) runs on every job, before the session-ended step: the same steps as on the
+Mac (see [the Mac README](../mac/README.md#word-limit)). Upgrade is clicked with the mouse on X11 and
+through AT-SPI on Wayland.
+
 ## Meeting notes
 
 `meeting.sh` (sourced by `run-app.sh` after the dictation checks) tests the meeting notes beta
 end to end, as `tests/mac/meeting.sh` and `tests/windows/meeting.ps1` do on the other platforms.
-It runs on four jobs, the ones whose matrix entry has `meeting: true` (`MEETING=1`):
+It runs on five jobs, the ones whose matrix entry has `meeting: true` (`MEETING=1`):
 
 | Job | Why |
 |---|---|
@@ -79,6 +87,7 @@ It runs on four jobs, the ones whose matrix entry has `meeting: true` (`MEETING=
 | `ubuntu-24.04-wayland` | Sway: the shortcut only through the app's `/dev/input` reader (Electron's global shortcuts see no keys on a headless wlroots desktop) |
 | `ubuntu-22.04-x11` | An older glibc and PulseAudio, for the AppImage's own whisper.cpp engines |
 | `fedora-42-gnome` | GNOME on Wayland, in a container: a desktop with its own Super shortcuts |
+| `ubuntu-24.04-gnome` | GNOME on Wayland with Chrome, for call detection where window titles are hidden |
 
 Elsewhere it records one INFO line and does nothing. It skips builds older than 0.5.12, comparing
 only the numbers, so 0.5.12's prereleases (`0.5.12-rc.1`, `-beta.N`) count as 0.5.12
@@ -129,6 +138,14 @@ each turn played) and the UI text read along the way.
 
 Every run's meeting counts toward the test account's plan: at its limit the app discards the
 meeting, and the test fails with "the test account has meetings left".
+
+## Call detection
+
+`call-detect.sh` runs after the meeting on the jobs that have one, on 0.5.14 and later: the same
+steps as on the Mac (see [the Mac README](../mac/README.md#call-detection)). It needs Chrome, which
+Ubuntu's runners have; in the Fedora and Debian containers it is skipped. On X11 "Start notes" is
+clicked with the mouse, elsewhere it is pressed through AT-SPI. GNOME on Wayland tells no app about
+other apps' windows, so there the popup says "Call in Chrome", and the page that must be left alone plays no sound.
 
 ## GNOME and KDE
 

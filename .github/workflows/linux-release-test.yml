@@ -8,7 +8,7 @@
 # and Arch run in containers on an Ubuntu runner, with its /dev (FUSE, input devices).
 # X11 runs Openbox and Wayland runs Sway; GNOME and KDE Plasma (Wayland) have jobs of their own.
 #
-# Four jobs (meeting: true below) also record a scripted two-person meeting with meeting
+# Five jobs (meeting: true below) also record a scripted two-person meeting with meeting
 # notes (0.5.12 and later, prereleases included): tests/linux/meeting.sh, checked by
 # tests/meeting-check.py as on the Mac and Windows.
 #
@@ -37,12 +37,16 @@ on:
       - "tests/linux/**"
       - "tests/languages/**"
       - "tests/meeting-*"
+      - "tests/word-limit*"
+      - "tests/call-detect.py"
+      - "tests/calls-in-a-row.sh"
       - ".github/workflows/linux-release-test.yml"
 
 permissions:
   # Write only because GitHub lists draft releases only to tokens that can push.
   # Nothing in this workflow writes to the repo.
   contents: write
+  actions: read   # an earlier run's voice files
 
 # One run at a time: every run signs in to the same test account.
 concurrency:
@@ -50,12 +54,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The voice of an earlier run, when it says the same texts; no Mac is needed then.
+  speech:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.reuse.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/linux/reuse-speech.sh "$RUNNER_TEMP/speech"
+      - if: steps.reuse.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-test-speech
+          path: ${{ runner.temp }}/speech
+          retention-days: 60
+
   # The test's voice: the phrases in tests/linux/phrases.txt, spoken by macOS's `say` (the
   # voice the Mac test uses) and saved as WAV files the Linux jobs play into their
   # virtual microphone. Also the meeting's turns (tests/meeting-script.json), in the Mac
   # meeting test's voices: Samantha for the other side of the call, Daniel for you.
   voice:
-    runs-on: macos-15
+    needs: speech
+    if: needs.speech.outputs.ready != 'true'
+    # Intel: `say` has the same voices there, and the Apple silicon runners can be out of capacity
+    # for longer than the 15 minutes GitHub keeps trying (2026-12-28).
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -101,10 +128,11 @@ jobs:
         with:
           name: linux-test-speech
           path: speech
-          retention-days: 3
+          retention-days: 60
 
   linux:
-    needs: voice
+    needs: [speech, voice]
+    if: ${{ !cancelled() && (needs.speech.outputs.ready == 'true' || needs.voice.result == 'success') }}
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -112,7 +140,7 @@ jobs:
       matrix:
         include:
           # meeting: true runs the meeting notes stage too (tests/linux/meeting.sh): X11 and Sway on
-          # Ubuntu 24.04, X11 on 22.04, and GNOME on Fedora: both session types, both shortcut
+          # Ubuntu 24.04, X11 on 22.04, and GNOME on Fedora and Ubuntu (which has Chrome for call detection): both session types, both shortcut
           # paths (an X11 grab, and /dev/input on Wayland), a glibc two years older, and a desktop.
           - { name: ubuntu-24.04-x11,     runner: ubuntu-24.04, image: "",                session: x11,     meeting: true }
           - { name: ubuntu-24.04-wayland, runner: ubuntu-24.04, image: "",                session: wayland, meeting: true }
@@ -129,7 +157,7 @@ jobs:
           # The default desktops: GNOME Shell (Ubuntu, Debian, Fedora Workstation) and KDE Plasma
           # (Fedora KDE, Kubuntu), each on Wayland, headless. Text goes in through the desktop's
           # RemoteDesktop portal, after the onboarding's paste permission (tests/linux/README.md).
-          - { name: ubuntu-24.04-gnome,   runner: ubuntu-24.04, image: "",                session: wayland, desktop: gnome }
+          - { name: ubuntu-24.04-gnome,   runner: ubuntu-24.04, image: "",                session: wayland, desktop: gnome, meeting: true }
           - { name: fedora-42-gnome,      runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: gnome, meeting: true }
           - { name: fedora-42-kde,        runner: ubuntu-24.04, image: "fedora:42",       session: wayland, desktop: kde }
     runs-on: ${{ matrix.runner }}

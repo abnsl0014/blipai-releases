@@ -50,6 +50,8 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | Cursor-aware first letter | `cursor-case.sh` (from `run-app.sh`) | See "Cursor-aware first letter" below. |
 | Languages | `languages.sh` (from `run-app.sh`), `../languages/` | Dictation in five languages on Auto-detect, and the app's language detector on its own. See `../languages/README.md`. |
 | Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
+| Language flag | `language-flag.sh` (from `run-app.sh`), `../pill-flag.py` | With two Quick switch languages the active one's flag sits in a circle left of the pill for the whole dictation: a real dictation with a screenshot 1 s in, one 3 s later and one when the pill is gone, compared there. With one language there is no color there. Both dictations must type their text. |
+| Call detection | `call-detect.sh` (from `run-app.sh`), `../call-detect.py`, `click.swift`, `ui-where.applescript` | See "Call detection" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 
 `run-app.sh` checks, in order:
@@ -91,6 +93,30 @@ lower, upper) is judged only when the Worker reports its verdict (`case=…`, fr
 `X-Proxy-Start-Case` header); with a Worker that predates the change (`case=-`) it is INFO.
 Then, only with `CURSOR_CHROME_PROBE=1` (off by default: with it the step never finished on the runners), an INFO probe: the same Accessibility read against a Chrome textarea and a
 contenteditable box, by default and with `AXManualAccessibility` set on Chrome.
+
+### Word limit
+
+`../word-limit.sh` (0.5.14+; older versions SKIP; `word-limit.ps1` on Windows) checks what someone
+over their word limit sees, and that dictation works again after an upgrade **without restarting the
+app** (up to 0.5.13 it didn't). The app is started with `BACKEND_URL` and `GROQ_PROXY_URL` pointing at
+`../word-limit.py` on the runner, which passes everything on to the real servers and changes only what
+the test turns on: the plan check's answer (over, Pro, down) and the speech server's word-limit
+refusal. The test account's plan and counters are never touched, and nothing is paid for.
+
+1. Over the limit while talking: told during the recording, nothing typed, the recording kept as Missed.
+2. Upgraded without clicking anything: the blocked press asks again, the next one types, same process.
+3. Refused by the speech server: the same notice, no second try on the older route, kept as Missed.
+4. A blocked press: the notice outlasts the key release, and **Upgrade** takes a real click.
+5. After Upgrade the app finds the new plan by itself.
+6. **Retry** in History works for what the limit had stopped.
+7. The first press after paying types.
+8. Just upgraded while the speech server still refuses: still typed, through the older route.
+9. The plan check failing blocks nobody.
+
+Not covered: a real payment, and the real servers' own counting.
+
+The last step clicks Upgrade during a hands-free dictation, with no keys held: the dictation must end, type
+nothing and stay in History.
 
 ### Meeting notes
 
@@ -192,6 +218,38 @@ private) and the app's meeting log lines.
 If the runner's system-audio tap also hears what the test plays into the virtual mic,
 "your side is transcribed" and "the repeated-words reply" are warnings that say so, not
 failures: a real mic isn't played through the computer.
+
+### Call detection
+
+`call-detect.sh` runs after the meeting notes check, on 0.5.14 and later (it looks for
+`meeting-notes/detect` in the app). `tests/call-detect.py` serves the pages on 127.0.0.1, and a
+real Chrome window opens them and takes the real microphone, as a call in a browser does. Google
+Meet itself needs an account, so a page titled as Meet titles a call stands in for it: the app
+sees the same two things, Chrome on the microphone and the window's title.
+
+1. **"Ask me"** (the default). A page titled "Voice typing" is on the microphone for 22 s: no
+   popup. Then the call page: the popup shows, says "Google Meet call" and "Start notes", and
+   nothing is recorded yet. A real mouse click on "Start notes" starts notes (`trigger:
+   detected`). Chrome closes, and the notes stop by themselves (`stopReason: call-ended`).
+2. **"Start notes automatically", with a calendar.** The test's calendar has a meeting 95 s from
+   now. The reminder shows before it, with its title. The call page opens: notes start without a
+   click (`trigger: auto-detected`), named after the calendar's meeting. Chrome closes; nobody
+   spoke, so nothing is kept.
+3. **"Do nothing"**: 20 s into a call, no popup.
+
+**Calls in a row** (`../calls-in-a-row.sh`; Windows has its own copy in `call-detect.ps1`) runs after
+1 and again after 2, in one Chrome with the app never restarted: a Meet call, another Meet call in
+the same tab 5 s later, a Zoom call 5 s after that, a Meet call with the Zoom call's notes left
+on, then a Meet call in a new tab while the old one still holds the microphone. A window titled
+"Google Meet" (Meet's home page, not a call) is open all along. Notes start in each, are stopped
+with the shortcut while the call is still open except that once, and nothing may come up again for
+the call that was just stopped. The steps above
+close Chrome and restart the app in between, and so passed on a 0.5.14 draft that found only the
+first call after each launch. Desktops that hide window titles (GNOME and KDE on Wayland) run the
+first three, in "Ask me" only.
+
+The settings are written to the app's settings file with the app closed. Connecting a calendar in
+the Meetings tab is covered by the app's own tests, not here.
 
 Not covered, because a runner has no such hardware: the first dictation after the Mac
 wakes from sleep, and real Bluetooth or USB microphones connecting or disconnecting.
