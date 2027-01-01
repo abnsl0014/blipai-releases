@@ -62,10 +62,12 @@ async function main() {
   const wrong = [];
   const unsure = [];
   const cpu = [];
+  const sureness = [];   // the same on every processor, or the model runs differently there
   for (const clip of clips) {
     const got = await run(clip, [clip.code]);
     const line = lines[lines.length - 1] || '';
     cpu.push(Number((/cpu=(\d+)ms/.exec(line) || [])[1]) / clip.seconds);
+    sureness.push(`${clip.code} ${(/lead=(\S+ share=\S+)/.exec(line) || [, '?'])[1].replace(' share=', '/')}`);
     if (got === null) unsure.push(clip.name);
     else if (got !== clip.code) wrong.push(`${clip.name} → ${got}`);
   }
@@ -81,6 +83,7 @@ async function main() {
   record(wrong.length || right < clips.length - 1 ? 'FAIL' : 'PASS', 'Language detector on its own: names the language', detail);
   record(unlisted.length ? 'FAIL' : 'PASS', 'Language detector on its own: a language not on the list is left to auto-detect',
     unlisted.length ? `named a wrong one: ${unlisted.join(', ')}` : `${clips.length - 1} of ${clips.length - 1}`);
+  record('INFO', 'Language detector on its own: how sure (lead/share)', sureness.join(', '));
   const loaded = (/loaded in (\d+)ms/.exec(lines.join('\n')) || [])[1];
   cpu.sort((a, b) => a - b);
   record('INFO', 'Language detector on its own: cost',

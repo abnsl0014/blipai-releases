@@ -39,9 +39,9 @@ language_dictation() {  # language_dictation CODE NAME WANT: WANT is what the ap
   if [ "${score:-0}" -ge 50 ]; then record PASS "Auto-detect: $name comes out in $name" "$score% of the spoken words; $how"
   else record FAIL "Auto-detect: $name comes out in $name" "${score:-0}% of the spoken words (need 50%); $how"; fi
   [ -n "$LANG_ON" ] || return 0
-  if [ "$named" = "$want" ]; then record PASS "Detector, $name spoken: $want" "$line"
-  elif [ "$named" = auto ]; then record WARN "Detector, $name spoken: $want" "not sure, left to Whisper: $line"
-  else record FAIL "Detector, $name spoken: $want" "${line:-it logged nothing}"; fi
+  if [ "$named" = "$want" ]; then record PASS "Detector names $name as $want" "$line"
+  elif [ "$named" = auto ]; then record WARN "Detector names $name as $want" "not sure, left to Whisper: $line"
+  else record FAIL "Detector names $name as $want" "${line:-it logged nothing}"; fi
 }
 
 languages_stage() {

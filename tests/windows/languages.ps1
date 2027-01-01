@@ -48,9 +48,9 @@ function Language-Dictation([string]$Code, [string]$Name, [string]$Want) {   # $
   if ($score -ge 50) { Record PASS "Auto-detect: $Name comes out in $Name" "$score% of the spoken words; $how" }
   else { Record FAIL "Auto-detect: $Name comes out in $Name" "$score% of the spoken words (need 50%); $how" }
   if (-not $script:LangOn) { return }
-  if ($named -eq $Want) { Record PASS "Detector, $Name spoken: $Want" $line }
-  elseif ($named -eq 'auto') { Record WARN "Detector, $Name spoken: $Want" "not sure, left to Whisper: $line" }
-  else { Record FAIL "Detector, $Name spoken: $Want" "$(if ($line) { $line } else { 'it logged nothing' })" }
+  if ($named -eq $Want) { Record PASS "Detector names $Name as $Want" $line }
+  elseif ($named -eq 'auto') { Record WARN "Detector names $Name as $Want" "not sure, left to Whisper: $line" }
+  else { Record FAIL "Detector names $Name as $Want" "$(if ($line) { $line } else { 'it logged nothing' })" }
 }
 
 function Languages-Stage([switch]$Keep) {

@@ -30,6 +30,9 @@ foreach ($l in $lines) {
   $md += "| $icon | $name | $(($detail -replace '\|', '\|')) |"
 }
 Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value (Redact ($md -join "`n")) -Encoding utf8
+# The languages stage in one note on the run's page (also readable through GitHub's API).
+$languages = @($lines | Where-Object { ($_ -split "`t")[1] -match '(?i)detector|^Auto-detect:' } | ForEach-Object { (Redact $_) -replace "`t", '  ' -replace '%', '%25' })
+if ($languages.Count) { Write-Host "::notice title=Languages::$($languages -join '%0A')" }
 Write-Host "$pass passed, $fail failed, $warn warnings, $skip skipped"
 if ($fail -gt 0) { exit 1 }
 exit 0

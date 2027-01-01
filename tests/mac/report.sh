@@ -41,5 +41,9 @@ skip=$(grep -c '^SKIP' "$RESULTS" || true)
   done < "$RESULTS"
 } | redact >> "$GITHUB_STEP_SUMMARY"
 
+# The languages stage in one note on the run's page (also readable through GitHub's API).
+languages=$(awk -F'\t' '$2 ~ /etector|^Auto-detect:/ {print $1 "  " $2 "  " $3}' "$RESULTS" | redact | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+[ -n "$languages" ] && echo "::notice title=Languages::$languages"
+
 echo "$pass passed, $fail failed, $warn warnings, $skip skipped"
 [ "$fail" -eq 0 ]
