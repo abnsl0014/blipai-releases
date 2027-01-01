@@ -15,6 +15,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/lib.sh"
+source "$here/../languages/picker.sh"
 touch "$OUT/.started"
 
 # Public values the app itself ships with (auth.js): the Supabase project and its
@@ -135,11 +136,13 @@ else record FAIL "Signs in through the blipai://auth link" "no token saved withi
 sleep 3
 screenshot signed-in
 ui_dump signed-in
+onboarding_languages_mac
 
 # --- 3. Relaunch signed in ----------------------------------------------------
 if quit_app; then record PASS "Quits after onboarding" ""
 else record FAIL "Quits after onboarding" "still running 15 s after quit"; pkill -9 -x "$APP_PROCESS"; fi
 sleep 2
+picker_in_build && picker_settings forget   # the checks below are for someone on English
 # Auto-detect prefers a real microphone to a virtual default one. Apple-silicon runners
 # have one ("Apple Virtual Sound Device") that hears nothing, so there the test picks
 # BlackHole 2ch, as a user picks a mic in Settings. The app finds a saved mic by its

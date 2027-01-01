@@ -31,8 +31,10 @@ foreach ($l in $lines) {
 }
 Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value (Redact ($md -join "`n")) -Encoding utf8
 # The languages stage in one note on the run's page (also readable through GitHub's API).
-$languages = @($lines | Where-Object { ($_ -split "`t")[1] -match '(?i)detector|^Auto-detect:' } | ForEach-Object { (Redact $_) -replace "`t", '  ' -replace '%', '%25' })
+$languages = @($lines | Where-Object { ($_ -split "`t")[1] -match '(?i)detector|^Auto-detect:' -and ($_ -split "`t")[1] -notmatch 'picked on the card' } | ForEach-Object { (Redact $_) -replace "`t", '  ' -replace '%', '%25' })
 if ($languages.Count) { Write-Host "::notice title=Languages::$($languages -join '%0A')" }
+$picker = @($lines | Where-Object { ($_ -split "`t")[1] -match '^Languages:|picked on the card' } | ForEach-Object { (Redact $_) -replace "`t", '  ' -replace '%', '%25' })
+if ($picker.Count) { Write-Host "::notice title=Languages picked::$($picker -join '%0A')" }
 Write-Host "$pass passed, $fail failed, $warn warnings, $skip skipped"
 if ($fail -gt 0) { exit 1 }
 exit 0

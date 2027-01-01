@@ -17,6 +17,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/lib.sh"
+source "$here/../languages/picker.sh"
 [ -n "$DESKTOP" ] && source "$here/onboarding.sh"
 touch "$OUT/.started"
 # The report runs outside a distro container, so leave the app's log (redacted there) and
@@ -211,6 +212,7 @@ fi
 mounts_before=$(appimage_mounts)
 quit_app && record PASS "Quits after onboarding" "" || { record FAIL "Quits after onboarding" "still running 20 s after SIGTERM: ${QUIT_LEFT:-?}"; pkill -9 -x "$APP_PROCESS"; }
 sleep 2
+picker_in_build && picker_settings forget   # the checks below are for someone on English
 launch_app; sleep 15
 has_window() { [ -n "$(app_windows)" ]; }
 app_running && ! has_window && wait_until 30 has_window   # up within 15 s in most runs

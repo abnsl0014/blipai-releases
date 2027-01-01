@@ -141,9 +141,12 @@ else { Record FAIL 'Signs in through the blipai://auth link' 'no token saved wit
 Start-Sleep -Seconds 3
 Screenshot 'signed-in'
 Ui-Dump 'signed-in'
+. "$PSScriptRoot/languages.ps1"
+Onboarding-Languages
 
 # --- 3. Relaunch signed in ------------------------------------------------------------
 Record INFO 'Stopped after onboarding' "$(Stop-App)"
+if (Picker-In-Build) { Picker-Settings 'forget' | Out-Null }   # the checks below are for someone on English
 Launch | Out-Null
 Start-Sleep -Seconds 15
 Screenshot 'relaunch-signed-in'
@@ -167,7 +170,6 @@ $phrases = @(
   'This sentence should never be typed.',
   'Remember to water the plants on Saturday morning.')
 Render-Speech $phrases
-. "$PSScriptRoot/languages.ps1"
 if ($env:CHECKS -eq 'languages') {   # only this stage (the workflow's `checks` input)
   Languages-Stage -Keep
   try { Invoke-RestMethod -Method Post -Uri "$SUPABASE_URL/auth/v1/logout?scope=local" -TimeoutSec 30 -Headers @{ apikey = $SUPABASE_KEY; Authorization = "Bearer $access" } | Out-Null } catch { }

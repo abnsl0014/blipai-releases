@@ -60,6 +60,10 @@ onboarding_walk() {
     speak "Testing the virtual microphone."
     press "Yes, continue" > /dev/null
   fi
+  if picker_in_build; then
+    if wait_screen onboarding-languages 20 'Which languages do you speak'; then screens+=(languages); sleep 1; onboarding_languages
+    else record FAIL "Languages: onboarding asks which ones" "not shown after the microphone test: $(picker_window_text onboarding-languages)"; fi
+  fi
   wait_screen onboarding-hotkey 20 'Your push-to-talk key' && { screens+=(hotkey); sleep 1; screenshot onboarding-hotkey; press "Continue" > /dev/null; }
   wait_screen onboarding-try 20 'Dictate the message into the textbox' && { screens+=(try); press "Continue" > /dev/null; }
   wait_screen onboarding-action 20 'Hey Blip' && { screens+=("action mode"); press "Skip for now" > /dev/null; }

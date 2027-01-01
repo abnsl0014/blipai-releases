@@ -14,9 +14,10 @@ cfg["favoriteLanguages"] = [f for f in favorites.split(",") if f]
 json.dump(cfg, open(path, "w"))
 PY
 }
-restart_with() {  # restart_with LANGUAGE FAVORITES: as chosen in Settings, then opened again
+restart_with() {  # restart_with LANGUAGE FAVORITES [fresh]: as chosen in Settings, then opened again; fresh: never saw the card
   quit_app || pkill -9 -x "$APP_PROCESS"
   sleep 1
+  [ "${3:-}" = fresh ] && picker_settings forget
   HAD=$(app_settings "$1" "$2")
   launch_app; sleep 15
 }
@@ -35,12 +36,12 @@ language_dictation() {  # language_dictation CODE NAME WANT: WANT is what the ap
   line=$(lang_lines | tail -n +"$((before + 1))" | tail -n 1 | sed 's/.*\[lang-detect\] //')
   named=$(cut -d' ' -f2 <<< "$line")
   how="typed \"$shown\", $((t1 - t0 - 2000)) ms after the key was released; detector: ${line:-not on in this build}"
-  if [ "${score:-0}" -ge 50 ]; then record PASS "Auto-detect: $name comes out in $name" "$score% of the spoken words; $how"
-  else record FAIL "Auto-detect: $name comes out in $name" "${score:-0}% of the spoken words (need 50%); $how"; fi
+  if [ "${score:-0}" -ge 50 ]; then record PASS "Auto-detect: $name comes out in $name${LANG_NOTE:-}" "$score% of the spoken words; $how"
+  else record FAIL "Auto-detect: $name comes out in $name${LANG_NOTE:-}" "${score:-0}% of the spoken words (need 50%); $how"; fi
   [ -n "$LANG_ON" ] || return 0
-  if [ "$named" = "$want" ]; then record PASS "Detector names $name as $want" "$line"
-  elif [ "$named" = auto ]; then record WARN "Detector names $name as $want" "not sure, left to Whisper: $line"
-  else record FAIL "Detector names $name as $want" "${line:-it logged nothing}"; fi
+  if [ "$named" = "$want" ]; then record PASS "Detector names $name as $want${LANG_NOTE:-}" "$line"
+  elif [ "$named" = auto ]; then record WARN "Detector names $name as $want${LANG_NOTE:-}" "not sure, left to Whisper: $line"
+  else record FAIL "Detector names $name as $want${LANG_NOTE:-}" "${line:-it logged nothing}"; fi
 }
 
 languages_stage() {
@@ -61,5 +62,6 @@ languages_stage() {
   language_dictation es Spanish es
   language_dictation hi Hindi hi
   language_dictation fr "French (not on the list)" auto
+  picker_stage
   [ "${1:-}" = keep ] || { read -r was favorites <<< "$HAD"; restart_with "$was" "$favorites"; }
 }
