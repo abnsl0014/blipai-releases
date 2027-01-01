@@ -169,6 +169,15 @@ else record FAIL "Relaunches signed in" "the app exited"; collect_crash_reports;
 if wait_until 20 key_server_running; then record PASS "Fn key listener running (MacKeyServer)" ""
 else record FAIL "Fn key listener running (MacKeyServer)" "not started: push-to-talk can't work"; fi
 ui_dump home
+source "$here/languages.sh"
+if [ "${CHECKS:-}" = languages ]; then   # only this stage (the workflow's `checks` input)
+  languages_stage keep
+  curl -sS --max-time 30 -o /dev/null -X POST "$SUPABASE_URL/auth/v1/logout?scope=local" \
+    -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $access" || true
+  if quit_app; then record PASS "Quits" ""; else record FAIL "Quits" "still running 15 s after quit"; fi
+  collect_crash_reports
+  exit 0
+fi
 
 # --- 4. Dictation -------------------------------------------------------------
 log_before=$(wc -l < "$(app_log)" 2>/dev/null || echo 0)
@@ -270,6 +279,9 @@ fi
 # Here, straight after the plain dictations, as on Windows: nothing before it has opened
 # Settings or blocked the transcription servers.
 source "$here/cursor-case.sh" || record FAIL "Cursor stage (cursor-case.sh)" "stopped with status $?"
+
+# --- 4e3. Dictating in several languages on Auto-detect: languages.sh ------------
+languages_stage
 
 # --- 4f. Audio devices change while the app runs (no restart) ------------------
 # Switching speakers, or a headset becoming the default mic, between dictations.

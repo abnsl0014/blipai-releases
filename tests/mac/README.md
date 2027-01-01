@@ -48,6 +48,7 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | Permissions | `grant-permissions.sh` | Grants Microphone, Accessibility, Input Monitoring and Automation of System Events, as a person does during onboarding, and System Audio Recording, which meeting notes ask for the first time a meeting starts (the call's audio is recorded with a Core Audio tap). |
 | The app | `run-app.sh` | See below. |
 | Cursor-aware first letter | `cursor-case.sh` (from `run-app.sh`) | See "Cursor-aware first letter" below. |
+| Languages | `languages.sh` (from `run-app.sh`), `../languages/` | Dictation in five languages on Auto-detect, and the app's language detector on its own. See `../languages/README.md`. |
 | Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.sh` | Writes the job summary, removes tokens and emails from the logs, and fails the job if any check failed. Warnings (real findings that don't break users) don't fail it. |
 

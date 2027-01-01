@@ -167,6 +167,14 @@ $phrases = @(
   'This sentence should never be typed.',
   'Remember to water the plants on Saturday morning.')
 Render-Speech $phrases
+. "$PSScriptRoot/languages.ps1"
+if ($env:CHECKS -eq 'languages') {   # only this stage (the workflow's `checks` input)
+  Languages-Stage -Keep
+  try { Invoke-RestMethod -Method Post -Uri "$SUPABASE_URL/auth/v1/logout?scope=local" -TimeoutSec 30 -Headers @{ apikey = $SUPABASE_KEY; Authorization = "Bearer $access" } | Out-Null } catch { }
+  Record INFO 'Stopped' "$(Stop-App)"
+  Collect-CrashReports
+  exit 0
+}
 
 # 4a. Push-to-talk.
 Focus-Target
@@ -219,6 +227,9 @@ else { Judge 'Paste last transcript (Shift+Alt+Z)' $lastText $pasted 90 | Out-Nu
 # leaves the app's Settings window open, and after them rc.7's two short dictations
 # typed nothing (run 49459298144) although 4a-4e passed in the same run.
 try { . "$PSScriptRoot/cursor-case.ps1" } catch { Record FAIL 'Cursor stage (cursor-case.ps1)' "stopped: $($_.Exception.Message)" }
+
+# 4f2. Dictating in several languages on Auto-detect (languages.ps1).
+try { Languages-Stage } catch { Record FAIL 'Languages stage (languages.ps1)' "stopped: $($_.Exception.Message)" }
 
 Record SKIP 'Dictates after the speakers or default mic change' 'the Windows runner has one virtual audio device; tested on Mac'
 Record SKIP 'First dictation after the PC wakes from sleep' 'a GitHub runner can''t sleep and wake; check by hand'

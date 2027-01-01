@@ -22,6 +22,7 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | Update path and install | `install-app.ps1` | On the latest published release: installs the previous one, launches it, and checks that its updater is offered this version. Then installs this release with `/S` (per user, no admin), and checks the version, signature, Installed apps entry, Start menu and desktop shortcuts and `WinKeyServer.exe`. A failed installer is retried once; each failure is a warning with the crash Windows logged. |
 | The app | `run-app.ps1` | See below. |
 | Cursor-aware first letter | `cursor-case.ps1` (from `run-app.ps1`), `wtool caret` | See "Cursor-aware first letter" below. |
+| Languages | `languages.ps1` (from `run-app.ps1`), `../languages/` | Dictation in five languages on Auto-detect, and the app's language detector on its own. See `../languages/README.md`. |
 | Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Report | `report.ps1` | The job summary; fails the job if any check failed. |
 
