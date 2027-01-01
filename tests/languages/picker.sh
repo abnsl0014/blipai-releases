@@ -16,17 +16,18 @@ picker_press() {  # picker_press LABEL [WINDOW]
   if [ "$(uname)" = Darwin ]; then with_timeout 70 osascript "$here/ui-press.applescript" "$APP_PROCESS" "$@" 2>&1
   else press "$@"; fi
 }
-picker_front() {  # Blip's window to the front, as a click on it would: the card waits for that
+picker_front() {  # picker_front [WINDOW] → to the front, as a click on it would: the card waits for that
+  local win="${1:-$HOME_WINDOW}"
   if [ "$(uname)" = Darwin ]; then
     osa > /dev/null 2>&1 << OSA
 tell application "System Events" to tell process "$APP_PROCESS"
   set frontmost to true
-  perform action "AXRaise" of window "$HOME_WINDOW"
+  perform action "AXRaise" of window "$win"
 end tell
 OSA
-  elif [ -n "$DESKTOP" ]; then focus_window "$HOME_WINDOW"
-  elif [ "$SESSION" = wayland ]; then swaymsg "[title=\"^$HOME_WINDOW\$\"] focus" > /dev/null 2>&1
-  else xdotool search --name "^$HOME_WINDOW\$" windowactivate --sync > /dev/null 2>&1; fi
+  elif [ -n "$DESKTOP" ]; then focus_window "$win"
+  elif [ "$SESSION" = wayland ]; then swaymsg "[title=\"^$win\$\"] focus" > /dev/null 2>&1
+  else xdotool search --name "^$win\$" windowactivate --sync > /dev/null 2>&1; fi
   sleep 1
 }
 picker_shown() {  # picker_shown NAME → 0 with the card on screen; the window's text in ui-NAME.txt
@@ -40,23 +41,40 @@ picker_wait() {  # picker_wait NAME → 0 once the card is there
 picker_says() { grep -m1 -E '^(Blip will always write|Each time you dictate|Pick at least)' "$OUT/ui-$1.txt"; }
 picker_window_text() { grep -v '^== window' "$OUT/ui-$1.txt" | awk 'NF' | head -n 5 | paste -sd'|' - | cut -c1-160; }
 
+ONBOARDING_WINDOW="Welcome to Blip AI"
+onboarding_look() {  # the onboarding window's text into ui-onboarding-languages.txt; prints which screen it is
+  ui_dump onboarding-languages "$ONBOARDING_WINDOW"
+  grep -m1 -oE "Set up Blip AI on your computer|Thanks for trusting us|Speak to test your microphone|${PICKER_TITLE%\?}|Your push-to-talk key" \
+    "$OUT/ui-onboarding-languages.txt"
+}
 onboarding_languages_mac() {
-  local i
+  local i screen trail="" said
   picker_in_build || return 0
   for i in 1 2 3 4 5 6 7; do
-    ui_dump onboarding-languages
-    grep -qF "$PICKER_TITLE" "$OUT/ui-onboarding-languages.txt" && { onboarding_languages; return; }
-    grep -qiF "push-to-talk key" "$OUT/ui-onboarding-languages.txt" && break
-    # The permissions screen: "Allow" for pasting, then for the microphone (the runner has
-    # granted both), and only then does Continue work.
-    if grep -qF "Grant the necessary permissions" "$OUT/ui-onboarding-languages.txt"; then
-      { picker_press Allow; sleep 3; picker_press Allow; sleep 3; } > "$OUT/onboarding-allow.txt"
+    picker_front "$ONBOARDING_WINDOW"
+    screen=$(onboarding_look)
+    if [ -z "$screen" ]; then
+      # macOS can go on giving out the previous screen's (now empty) text: switch Chromium's
+      # accessibility tree off, and the next look builds it afresh.
+      osa > /dev/null 2>&1 << OSA
+tell application "System Events" to tell process "$APP_PROCESS" to set value of attribute "AXManualAccessibility" to false
+OSA
+      sleep 2
+      screen=$(onboarding_look); screen="${screen:-nothing readable} (read twice)"
     fi
-    picker_press Continue > "$OUT/onboarding-press-$i.txt"
-    sleep 3
+    case "$screen" in
+      "${PICKER_TITLE%\?}"*) onboarding_languages; return ;;
+      "Your push-to-talk key"*) trail+="$screen"; break ;;
+    esac
+    # Permissions: "Allow" twice where macOS hasn't told the app yet; only then does Continue work.
+    if grep -qx "Allow" "$OUT/ui-onboarding-languages.txt"; then
+      { picker_press Allow "$ONBOARDING_WINDOW"; sleep 3; picker_press Allow "$ONBOARDING_WINDOW"; sleep 3; } > "$OUT/onboarding-allow.txt"
+    fi
+    said=$(picker_press Continue "$ONBOARDING_WINDOW"); sleep 3
+    trail+="$screen → $(sed -E 's/.*execution error: //; s/ in (windows )?"?Welcome.*//' <<< "$said" | tail -n 1 | cut -c1-60); "
   done
   screenshot onboarding-languages-stuck
-  record FAIL "Languages: onboarding asks which ones" "not reached; showing: $(grep -vE '^(== window|Welcome to|Sign up|Permissions|Set up|Try it|Action Mode|›)' "$OUT/ui-onboarding-languages.txt" | awk 'NF' | head -n 8 | paste -sd'|' - | cut -c1-300); presses: $(cat "$OUT"/onboarding-allow.txt "$OUT"/onboarding-press-*.txt 2> /dev/null | sort | uniq -c | paste -sd';' - | cut -c1-300)"
+  record FAIL "Languages: onboarding asks which ones" "not reached; screens: ${trail:0:600}"
 }
 onboarding_languages() {
   local said got
