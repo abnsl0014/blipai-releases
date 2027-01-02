@@ -10,6 +10,8 @@
 #   • TextEdit opening a blank plain-text document, the target of the dictations.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
+T0=$(date +%s); STAMPS=""
+stamp() { local now; now=$(date +%s); STAMPS+="$1: $((now - T0)) s%0A"; T0=$now; }
 
 record INFO "Runner" "$(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(uname -m)"
 
@@ -24,6 +26,7 @@ record INFO "Key tool permissions" "$("$KEYS" access)"
 swiftc -O "$(dirname "$0")/devwatch.swift" -o "$RUNNER_TEMP/devwatch" > "$OUT/swiftc-devwatch.txt" 2>&1 \
   || record INFO "Build the audio device watcher" "failed, so no device changes in the meeting check: $(tail -n 2 "$OUT/swiftc-devwatch.txt" | tr '\n' ' ' | cut -c1-200)"
 
+stamp "compile the key tools"
 # --- virtual microphone -------------------------------------------------------
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 # per-turn-64ch: the meeting's other side plays to BlackHole 64ch, an output that isn't the
@@ -34,8 +37,10 @@ extra_cask=""
 case "${MEETING_PLAYBACK:-}" in per-turn-64ch|per-turn-swap) extra_cask=blackhole-64ch ;; esac
 retry brew install --cask blackhole-2ch blackhole-16ch $extra_cask > "$OUT/brew-blackhole.txt" 2>&1 \
   || { tail -n 20 "$OUT/brew-blackhole.txt"; record FAIL "Install BlackHole (virtual audio)" "brew failed"; }
+stamp "brew: BlackHole"
 retry brew install switchaudio-osx sox > "$OUT/brew-tools.txt" 2>&1 \
   || { tail -n 20 "$OUT/brew-tools.txt"; record FAIL "Install SwitchAudioSource and sox" "brew failed"; }
+stamp "brew: switchaudio-osx, sox"
 # coreaudiod only loads new drivers when it starts.
 sudo killall coreaudiod 2>/dev/null || true
 wait_until 30 bash -c 'SwitchAudioSource -a -t input | grep -q "BlackHole 2ch"'
@@ -44,6 +49,7 @@ cat "$OUT/audio-devices.txt"
 SwitchAudioSource -t input -s "BlackHole 2ch" && SwitchAudioSource -t output -s "BlackHole 16ch"
 record INFO "Audio devices" "input: $(SwitchAudioSource -c -t input), output: $(SwitchAudioSource -c -t output)"
 
+stamp "audio devices"
 # The loopback check below records with sox, which macOS charges to the runner's
 # "responsible" process. GitHub's images grant that process the microphone, but not
 # every image does (macOS 26 recorded pure silence); grant it the way we grant Blip.
@@ -87,6 +93,7 @@ else
 fi
 osa -e 'tell application "TextEdit" to quit saving no' > /dev/null 2>&1 || true
 
+stamp "permissions, TextEdit"
 # Loopback check: what `say` plays into BlackHole 2ch must come back out of the default
 # input. If this fails, a dictation failure later says nothing about the app.
 phrase="Testing the virtual microphone."
@@ -103,6 +110,7 @@ else
   record FAIL "Virtual microphone carries speech" "RMS ${rms:-none}: the default input heard nothing. say: $(head -c 120 "$OUT/say.txt") rec: $(head -c 120 "$OUT/rec.txt")"
 fi
 
+stamp "loopback"
 # --- synthetic keys reach an event tap ---------------------------------------
 "$KEYS" watch 4 > "$OUT/key-watch.txt" 2>&1 &
 watch_pid=$!
@@ -117,7 +125,11 @@ fi
 
 defaults write com.apple.HIToolbox AppleFnUsageType -int 0
 
+stamp "keys"
 # --- TextEdit -----------------------------------------------------------------
 defaults write com.apple.TextEdit RichText -int 0
 defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
+echo "::notice title=Setup times::$STAMPS"
+echo "::notice title=Brew::$(grep -hE '^==> (Installing|Pouring|Downloading|Fetching|\./|make|cmake|meson|python|cargo|perl)|built in|[Ww]arning|Tier|bottle' "$OUT/brew-blackhole.txt" "$OUT/brew-tools.txt" | cut -c1-110 | awk '!seen[$0]++' | head -n 45 | awk '{printf "%s%%0A", $0}')"
+echo "::notice title=Machine::$(sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize | paste -sd' ' -); $(uptime)%0A$(top -l 2 -n 12 -o cpu -stats pid,command,cpu,time 2> /dev/null | tail -n 12 | awk '{printf "%s%%0A", $0}')"
 exit 0

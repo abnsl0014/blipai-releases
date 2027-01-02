@@ -56,7 +56,7 @@ permissions:
 
 # One run at a time: every run signs in to the same test account.
 concurrency:
-  group: mac-release-test
+  group: mac-intel-timing
   cancel-in-progress: false
 
 jobs:
@@ -102,18 +102,9 @@ jobs:
       - name: Grant the app's macOS permissions
         run: bash tests/mac/grant-permissions.sh
 
-      - name: Launch, sign in, dictate, quit
-        timeout-minutes: 75
-        env:
-          BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
-          BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
-          CHECKS: ${{ inputs.checks || 'all' }}
-          MEETING_PLAYBACK: ${{ inputs.meeting_playback || 'per-turn' }}
-        run: bash tests/mac/run-app.sh
-
-      - name: Report
-        if: always()
-        run: bash tests/mac/report.sh
+      - name: Timing probe, signed out
+        timeout-minutes: 20
+        run: bash tests/mac/timing-probe.sh
 
       - name: Upload screenshots and logs
         if: always()
