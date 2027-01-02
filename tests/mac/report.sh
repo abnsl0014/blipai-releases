@@ -41,6 +41,10 @@ skip=$(grep -c '^SKIP' "$RESULTS" || true)
   done < "$RESULTS"
 } | redact >> "$GITHUB_STEP_SUMMARY"
 
+# Every failed check in one note: GitHub keeps only the first 10 errors of a step.
+failed=$(awk -F'\t' '$1 == "FAIL" {print $2 ": " substr($3, 1, 160)}' "$RESULTS" | redact | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+[ -n "$failed" ] && echo "::notice title=All failed checks ($fail)::$failed"
+
 # The languages stage in one note on the run's page (also readable through GitHub's API).
 languages=$(awk -F'\t' '$2 ~ /etector|^Auto-detect:/ && $2 !~ /picked on the card/ {print $1 "  " $2 "  " $3}' "$RESULTS" | redact | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
 [ -n "$languages" ] && echo "::notice title=Languages::$languages"

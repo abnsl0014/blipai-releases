@@ -32,6 +32,9 @@ foreach ($l in $lines) {
 Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value (Redact ($md -join "`n")) -Encoding utf8
 # The languages stage in one note on the run's page (also readable through GitHub's API).
 $languages = @($lines | Where-Object { ($_ -split "`t")[1] -match '(?i)detector|^Auto-detect:' -and ($_ -split "`t")[1] -notmatch 'picked on the card' } | ForEach-Object { (Redact $_) -replace "`t", '  ' -replace '%', '%25' })
+# Every failed check in one note: GitHub keeps only the first 10 errors of a step.
+$failed = @($lines | Where-Object { ($_ -split "`t")[0] -eq 'FAIL' } | ForEach-Object { $c = (Redact $_) -split "`t"; "$($c[1]): $("$($c[2])".Substring(0, [math]::Min(160, "$($c[2])".Length)))" -replace '%', '%25' })
+if ($failed.Count) { Write-Host "::notice title=All failed checks ($($failed.Count))::$($failed -join '%0A')" }
 if ($languages.Count) { Write-Host "::notice title=Languages::$($languages -join '%0A')" }
 $picker = @($lines | Where-Object { ($_ -split "`t")[1] -match '^Languages[:,]|picked on the card' } | ForEach-Object { (Redact $_) -replace "`t", '  ' -replace '%', '%25' })
 if ($picker.Count) { Write-Host "::notice title=Languages picked::$($picker -join '%0A')" }
