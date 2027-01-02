@@ -19,6 +19,12 @@ tp "listener frozen for 9 s: $(tap_state)"
 kill -CONT "$server"; sleep 3
 tp "listener running again: $(tap_state)"
 if tp_press "a press right after"; then back=yes; else back=no; fi
+if tp_press "the press after that"; then back="$back, 2nd yes"; else back="$back, 2nd no"; fi
+# The same again at once, inside the app's 60 s pause between restarts.
+server2=$(pgrep -f MacKeyServer | head -n 1)
+kill -STOP "$server2"; "$KEYS" down fn; sleep 1; "$KEYS" up fn; sleep 8; kill -CONT "$server2"; sleep 3
+tp "frozen a second time: $(tap_state)"
+tp_press "a press right after the second time"
 sleep 75
 tp_press "a press 75 s later" && back="${back}, later yes" || back="${back}, later no"
 tp "listener process before $server, now $(pgrep -f MacKeyServer | paste -sd, -)"
