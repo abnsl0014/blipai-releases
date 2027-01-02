@@ -12,7 +12,19 @@ tp_press() {
   [ "$after" -gt "$before" ]
 }
 tp "start: $(tap_state)"
-tp_press "a press before"; tp_press "another one"
+L0=$(wc -l < "$(app_log)")
+tp_press "a press before"
+first_lines=$(tail -n +"$((L0 + 1))" "$(app_log)" | grep -aE '\[(capture|mic|mic-problem|limit|auth|stream-upload|stt-timing|stats)\]' | cut -c12-240 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g; s/%/%25/g' | head -n 25 | awk '{printf "%s%%0A", $0}')
+echo "::notice title=First press after opening, $TAG::$first_lines"
+tp_press "another one"
+echo "::notice title=First presses, $TAG::$(sed 's/%/%25/g' "$TP" | awk '{printf "%s%%0A", $0}')"
+for round in 2 3 4; do   # the same from a fresh start
+  quit_app; sleep 3; launch; sleep 15
+  tp "opened again, round $round"; L0=$(wc -l < "$(app_log)"); tp_press "first press"
+  echo "::notice title=First press, round $round::$(tail -n +"$((L0 + 1))" "$(app_log)" | grep -aE '\[(capture|mic|mic-problem|stream-upload|stt-timing)\]' | cut -c12-240 | sed 's/%/%25/g' | head -n 15 | awk '{printf "%s%%0A", $0}')"
+done
+echo "::notice title=Rounds, $TAG::$(sed 's/%/%25/g' "$TP" | awk '{printf "%s%%0A", $0}')"
+quit_app; exit 0
 server=$(pgrep -f MacKeyServer | head -n 1)
 kill -STOP "$server"; "$KEYS" down fn; sleep 1; "$KEYS" up fn; sleep 8
 tp "listener frozen for 9 s: $(tap_state)"
