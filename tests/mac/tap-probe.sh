@@ -30,5 +30,5 @@ tp_press "a press 75 s later" && back="${back}, later yes" || back="${back}, lat
 tp "listener process before $server, now $(pgrep -f MacKeyServer | paste -sd, -)"
 echo "::notice title=Key listener switched off by macOS, does it come back? $back::$(sed 's/%/%25/g' "$TP" | awk '{printf "%s%%0A", $0}')"
 echo "::notice title=Key listener, the app's log::$(grep -aE 'Push-to-Talk|\[capture\]' "$(app_log)" | tail -n 25 | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-if [ "$(uname -m)" = arm64 ]; then quit_app; exit 0; fi
+quit_app; exit 0   # the full test runs on its own
 quit_app; sleep 3; launch; sleep 15   # Intel goes on with the full test, from a fresh start
