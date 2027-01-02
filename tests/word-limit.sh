@@ -92,6 +92,22 @@ else
   }
 fi
 
+# TRACE (not for merging): when each thing happened, in the run's notes.
+TR="$OUT/wl-trace.txt"; : > "$TR"
+tr_at() { echo "$(date +%T) $*" >> "$TR"; }
+tr_busy() { tr_at "busy: $(uptime | sed 's/.*load/load/'); $(top -l 2 -n 6 -o cpu -stats command,cpu 2> /dev/null | tail -n 6 | awk '{printf "%s, ", $0}')"; }
+tr_alive() {  # how long Blip's main process takes to answer one small question
+  local a b; a=$(python3 -c 'import time; print(time.time())')
+  with_timeout 60 osascript -e "tell application \"System Events\" to count windows of process \"$APP_PROCESS\"" > /dev/null 2>&1
+  b=$(python3 -c 'import time; print(time.time())'); tr_at "Blip answers in $(python3 -c "print(round($b - $a, 1))") s"
+}
+tr_note() {  # tr_note TITLE SINCE(HH:MM:SS)
+  local app; app=$(app_log)
+  echo "::notice title=$1::$(cut -c1-330 "$TR" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+  echo "::notice title=$1, the app's log::$(grep -aE '\[(capture|mic|mic-problem|limit|auth|stream-upload|stt-timing|paste-timing|stats|main-health)[^]]*\]|MeetingNotes|hotkey|blocked' "$app" 2> /dev/null | awk -v t="$2" '{ for (i = 1; i <= 3; i++) if ($i ~ /^\[?[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ ) { x = $i; gsub(/[^0-9:.]/, "", x); if (substr(x, 1, 8) >= t) print; break } }' | head -n 40 | cut -c1-240 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g; s/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+  echo "::notice title=$1, requests::$(awk -v t="$2" '$1 >= t' "$WL_LOG" | head -n 40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+  : > "$TR"
+}
 wl_set() { python3 "$WL_TOOL" set "$WL_PORT" "$@" > /dev/null; }
 wl_count() { python3 "$WL_TOOL" count "$WL_PORT" "$1" 2> /dev/null || echo 0; }
 wl_talk() { wl_down; sleep 0.6; speak "$1"; sleep 0.8; wl_up; }
@@ -132,16 +148,18 @@ word_limit_stage() {
   fi
   wl_set plan=over refuse=none
   quit_app || pkill -9 -x "$APP_PROCESS"; sleep 2
+  TR_T=$(date +%T); tr_busy; tr_at "starting Blip"
   if ! wl_launch; then record FAIL "$P the app starts for this stage" "not running 30 s after launch"; kill $server 2> /dev/null; return; fi
-  sleep 15
-  pid=$(wl_pid)
+  tr_at "running"; sleep 15
+  pid=$(wl_pid); tr_busy; tr_alive
 
   # 1. Over the limit, found out while talking.
   missed=$(wl_missed)
   wl_focus
-  wl_down; sleep 0.6; speak "$a"
-  seen=$(wl_overlay word-limit-live)
-  wl_up
+  tr_at "keys down"; wl_down; sleep 0.6; speak "$a"; tr_at "spoken"
+  sample "$pid" 2 -file "$OUT/wl-sample.txt" > /dev/null 2>&1; tr_at "sampled: $(sed -n '/Call graph/,$p' "$OUT/wl-sample.txt" 2> /dev/null | sed -n 3,60p | grep -oE '[0-9]+ [A-Za-z_:~]+[^(]{0,60}\(in [^)]*\)' | tail -n 3 | paste -sd'|' - | cut -c1-260)"
+  seen=$(wl_overlay word-limit-live); tr_at "overlay read: $seen"
+  wl_up; tr_at "keys up"
   if grep -q "reached your word limit" <<< "$seen"; then record PASS "$P told while still talking" "$seen"
   else record FAIL "$P told while still talking" "overlay showed: ${seen:-nothing readable}; plan checks: $(wl_count checks)"; fi
   sleep 1.5
@@ -149,6 +167,8 @@ word_limit_stage() {
   if grep -q "Saved in History" <<< "$seen"; then record PASS "$P the notice says the recording is kept" "$seen"
   else record WARN "$P the notice says the recording is kept" "overlay showed: ${seen:-nothing readable}"; fi
   wl_nothing_typed "$P over the limit types nothing and loses nothing" "$missed"
+
+  tr_at "missed items: $missed, now $(wl_missed)"; tr_alive; tr_note "Trace 1, first press" "$TR_T"; TR_T=$(date +%T)
 
   # 2. Upgraded, without clicking anything in Blip. The first press is still blocked and finds out.
   wl_set plan=pro
@@ -161,8 +181,9 @@ word_limit_stage() {
   if [ "$(wl_count checks)" -gt "$checks" ]; then record PASS "$P a blocked press checks the plan again" "$checks → $(wl_count checks) checks"
   else record FAIL "$P a blocked press checks the plan again" "still $checks checks: the app never asks, so it stays blocked"; fi
   sleep 3
-  wl_focus; wl_talk "$b"
+  tr_busy; tr_at "second press, keys down"; wl_focus; wl_talk "$b"; tr_at "keys up"
   judge "$P works again after upgrading, without a restart" "$b" "$(wait_text 30)"
+  tr_alive; tr_note "Trace 2, after upgrading" "$TR_T"
   if [ "$(wl_pid)" = "$pid" ]; then record PASS "$P the app was not restarted" "pid $pid all along"
   else record FAIL "$P the app was not restarted" "pid $pid, now $(wl_pid)"; fi
 
