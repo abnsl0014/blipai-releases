@@ -1,0 +1,75 @@
+{
+ "about": "One person reading one sentence per language, from Google's FLEURS dataset (https://huggingface.co/datasets/google/fleurs), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: saved as 16-bit WAV, at one volume.",
+ "clips": [
+  {
+   "code": "en",
+   "name": "English",
+   "seconds": 5.4,
+   "text": "But there are a lot of things about birds that still look like a dinosaur.",
+   "from": "en_us/test/10471564175308895403.wav"
+  },
+  {
+   "code": "es",
+   "name": "Spanish",
+   "seconds": 5.6,
+   "text": "Los luchadores compañeros de Luna también le rindieron homenaje.",
+   "from": "es_419/test/10149016836336603986.wav"
+  },
+  {
+   "code": "de",
+   "name": "German",
+   "seconds": 7.1,
+   "text": "Jeder nimmt an der Gesellschaft teil und benutzt Transportsysteme. Fast jeder beklagt sich über die Transportsysteme.",
+   "from": "de_de/test/10229344228128634115.wav"
+  },
+  {
+   "code": "fr",
+   "name": "French",
+   "seconds": 7.2,
+   "text": "Giancarlo Fisichella a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage.",
+   "from": "fr_fr/test/10174413140250646001.wav"
+  },
+  {
+   "code": "hi",
+   "name": "Hindi",
+   "seconds": 8.2,
+   "text": "इसे केमिकल का pH कहा जाता है. आप लाल गोभी के जूस का इस्तेमाल करके एक संकेतक बना सकते हैं.",
+   "from": "hi_in/test/10135688561274120767.wav"
+  },
+  {
+   "code": "pt",
+   "name": "Portuguese",
+   "seconds": 8.4,
+   "text": "Giancarlo Fisichella perdeu o controle do carro e acabou a corrida logo após a largada.",
+   "from": "pt_br/test/10083615766068544069.wav"
+  },
+  {
+   "code": "ja",
+   "name": "Japanese",
+   "seconds": 7.0,
+   "text": "群島や湖では、必ずしもヨットは必要ありません。",
+   "from": "ja_jp/test/10203675650837159328.wav"
+  },
+  {
+   "code": "ar",
+   "name": "Arabic",
+   "seconds": 6.0,
+   "text": "يتصاعد من المصنع دخاناً أبيض، وهذا ما أظهرته تقارير تلفزيونية.",
+   "from": "ar_eg/test/10459237854135592487.wav"
+  },
+  {
+   "code": "ru",
+   "name": "Russian",
+   "seconds": 5.9,
+   "text": "Не оскверняйте это место, нанося или выцарапывая граффити на объекты вокруг.",
+   "from": "ru_ru/test/10042408394614123272.wav"
+  },
+  {
+   "code": "zh-CN",
+   "name": "Chinese",
+   "seconds": 5.0,
+   "text": "他随后被转送到剑桥的阿登布鲁克医院。",
+   "from": "cmn_hans_cn/test/10144930991730701959.wav"
+  }
+ ]
+}

@@ -141,9 +141,12 @@ else { Record FAIL 'Signs in through the blipai://auth link' 'no token saved wit
 Start-Sleep -Seconds 3
 Screenshot 'signed-in'
 Ui-Dump 'signed-in'
+. "$PSScriptRoot/languages.ps1"
+Onboarding-Languages
 
 # --- 3. Relaunch signed in ------------------------------------------------------------
 Record INFO 'Stopped after onboarding' "$(Stop-App)"
+if (Picker-In-Build) { Picker-Settings 'forget' | Out-Null }   # the checks below are for someone on English
 Launch | Out-Null
 Start-Sleep -Seconds 15
 Screenshot 'relaunch-signed-in'
@@ -167,6 +170,13 @@ $phrases = @(
   'This sentence should never be typed.',
   'Remember to water the plants on Saturday morning.')
 Render-Speech $phrases
+if ($env:CHECKS -eq 'languages') {   # only this stage (the workflow's `checks` input)
+  Languages-Stage -Keep
+  try { Invoke-RestMethod -Method Post -Uri "$SUPABASE_URL/auth/v1/logout?scope=local" -TimeoutSec 30 -Headers @{ apikey = $SUPABASE_KEY; Authorization = "Bearer $access" } | Out-Null } catch { }
+  Record INFO 'Stopped' "$(Stop-App)"
+  Collect-CrashReports
+  exit 0
+}
 
 # 4a. Push-to-talk.
 Focus-Target
@@ -234,6 +244,9 @@ if (App-Has 'Upgrade to transcribe this') {
 # 4f3. The word limit, and upgrading without a restart (0.5.14+): word-limit.ps1. Here for the same reason.
 . "$PSScriptRoot/word-limit.ps1"
 if (-not $script:WlStageDone) { Record FAIL 'Word limit: the stage ran' "it didn't get to its end (a script error? see the log above)" }
+
+# 4f4. Dictating in several languages on Auto-detect (languages.ps1).
+try { Languages-Stage } catch { Record FAIL 'Languages stage (languages.ps1)' "stopped: $($_.Exception.Message)" }
 
 Record SKIP 'Dictates after the speakers or default mic change' 'the Windows runner has one virtual audio device; tested on Mac'
 Record SKIP 'First dictation after the PC wakes from sleep' 'a GitHub runner can''t sleep and wake; check by hand'

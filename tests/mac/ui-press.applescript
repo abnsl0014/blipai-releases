@@ -1,3 +1,4 @@
+-- (A button that stays pressed, like a language in the language picker, is an AXCheckBox.)
 -- Presses the first button whose name or description contains LABEL, in any window of
 -- an Electron app (Chromium's accessibility tree is turned on first), like a click.
 -- With no such button, a text that is exactly LABEL: the dashboard's sidebar items (the
@@ -28,7 +29,7 @@ on run argv
 							set els to entire contents of w
 							repeat with e in els
 								try
-									if role of e is "AXButton" then
+									if role of e is "AXButton" or role of e is "AXCheckBox" then
 										set n to ""
 										try
 											set n to name of e as text

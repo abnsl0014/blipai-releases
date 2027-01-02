@@ -27,9 +27,15 @@ on:
         description: "Release tag to test, e.g. v0.5.10 (drafts work). Empty = the latest published release."
         required: false
         default: ""
+      checks:
+        description: "all, or languages: only sign in and dictate in several languages on Auto-detect (a few minutes)."
+        type: choice
+        options: [all, languages]
+        default: all
   push:
     paths:
       - "tests/linux/**"
+      - "tests/languages/**"
       - "tests/meeting-*"
       - "tests/word-limit*"
       - "tests/call-detect.py"
@@ -191,6 +197,7 @@ jobs:
         env:
           BLIP_TEST_EMAIL: ${{ secrets.BLIP_TEST_EMAIL }}
           BLIP_TEST_PASSWORD: ${{ secrets.BLIP_TEST_PASSWORD }}
+          CHECKS: ${{ inputs.checks || 'all' }}
         run: bash tests/linux/run.sh
 
       - name: Report

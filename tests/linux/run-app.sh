@@ -17,6 +17,8 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/lib.sh"
+source "$here/../languages/picker.sh"
+source "$here/../languages/account-flag.sh"
 [ -n "$DESKTOP" ] && source "$here/onboarding.sh"
 touch "$OUT/.started"
 # The report runs outside a distro container, so leave the app's log (redacted there) and
@@ -211,6 +213,7 @@ fi
 mounts_before=$(appimage_mounts)
 quit_app && record PASS "Quits after onboarding" "" || { record FAIL "Quits after onboarding" "still running 20 s after SIGTERM: ${QUIT_LEFT:-?}"; pkill -9 -x "$APP_PROCESS"; }
 sleep 2
+picker_in_build && picker_settings forget   # the checks below are for someone on English
 launch_app; sleep 15
 has_window() { [ -n "$(app_windows)" ]; }
 app_running && ! has_window && wait_until 30 has_window   # up within 15 s in most runs
@@ -223,6 +226,14 @@ elif app_running; then
   record FAIL "Relaunches signed in" "running, but no window 45 s after launch; the app logged: $(tail -n 2 "$OUT/app-stderr.log" | tr '\n' ' ' | cut -c1-160)"
 else record FAIL "Relaunches signed in" "the app exited: $(grep -v Fontconfig "$OUT/app-stderr.log" | tail -n 2 | tr '\n' ' ' | cut -c1-160)"; exit 0; fi
 ui_dump home
+source "$here/languages.sh"
+if [ "${CHECKS:-}" = languages ]; then   # only this stage (the workflow's `checks` input)
+  languages_stage keep
+  curl -sS --max-time 30 -o /dev/null -X POST "$SUPABASE_URL/auth/v1/logout?scope=local" \
+    -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $access" || true
+  quit_app && record PASS "Quits" "" || record FAIL "Quits" "still running 20 s after SIGTERM: ${QUIT_LEFT:-?}"
+  exit 0
+fi
 
 # --- 4. Dictation -------------------------------------------------------------------
 # 4a. Push-to-talk.
@@ -316,6 +327,9 @@ if [ "$SESSION" = wayland ] && [ -z "$DESKTOP" ] && [ -n "$last_text" ]; then
   pkill -f "Blip Test Target X11" 2> /dev/null
   [ -f "$x11_box.events" ] && cp "$x11_box.events" "$OUT/target-x11-box-events.txt"
 fi
+
+# 4e3. Dictating in several languages on Auto-detect (languages.sh).
+languages_stage
 
 record SKIP "Dictates after the speakers or default mic change" "tested on Mac; this runner has one virtual sound card"
 record SKIP "First dictation after waking from sleep" "a runner can't sleep and wake; check by hand"

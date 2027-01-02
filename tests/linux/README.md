@@ -44,6 +44,7 @@ Four of the jobs also test meeting notes (0.5.12 and later): see [Meeting notes]
 | Runner setup | `setup-runner.sh`, `session.sh` | The display (X11: Xvfb + Openbox; Wayland: headless Sway with XWayland, the guide's wlroots path), PulseAudio with a virtual mic, the accessibility bus, the test's text box, and the guide's Wayland step: the user joins the `input` group. |
 | Install | `install-app.sh` | Whether the AppImage mounts itself (FUSE) as downloaded, and after the guide's `libfuse2` fix if not. On the latest release, the previous release is offered this update. Then `~/.local/bin/BlipAI.AppImage`, as the guide says. |
 | The app | `run-app.sh` | See below. |
+| Languages | `languages.sh` (from `run-app.sh`), `../languages/` | Dictation in five languages on Auto-detect, and the app's language detector on its own. See `../languages/README.md`. |
 | Report | `report.sh` | The job summary; fails the job if any check failed. |
 
 `run-app.sh` checks, in order:

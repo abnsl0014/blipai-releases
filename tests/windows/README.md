@@ -22,6 +22,7 @@ after sign-in stay on the runner, and emails and tokens are removed from uploade
 | Update path and install | `install-app.ps1` | On the latest published release: installs the previous one, launches it, and checks that its updater is offered this version. Then installs this release with `/S` (per user, no admin), and checks the version, signature, Installed apps entry, Start menu and desktop shortcuts and `WinKeyServer.exe`. A failed installer is retried once; each failure is a warning with the crash Windows logged. |
 | The app | `run-app.ps1` | See below. |
 | Cursor-aware first letter | `cursor-case.ps1` (from `run-app.ps1`), `wtool caret` | See "Cursor-aware first letter" below. |
+| Languages | `languages.ps1` (from `run-app.ps1`), `../languages/` | Dictation in five languages on Auto-detect, and the app's language detector on its own. See `../languages/README.md`. |
 | Meeting notes | `meeting.ps1` (from `run-app.ps1`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Language flag | `language-flag.ps1` (from `run-app.ps1`), `../pill-flag.py` | With two Quick switch languages the active one's flag sits in a circle left of the pill for the whole dictation: a real dictation with a screenshot 1 s in, one 3 s later and one when the pill is gone, compared there. With one language there is no color there. Both dictations must type their text. |
 | Call detection | `call-detect.ps1` (from `run-app.ps1`), `../call-detect.py` | See "Call detection" below. |

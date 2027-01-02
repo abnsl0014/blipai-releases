@@ -34,7 +34,22 @@ extra_cask=""
 case "${MEETING_PLAYBACK:-}" in per-turn-64ch|per-turn-swap) extra_cask=blackhole-64ch ;; esac
 retry brew install --cask blackhole-2ch blackhole-16ch $extra_cask > "$OUT/brew-blackhole.txt" 2>&1 \
   || { tail -n 20 "$OUT/brew-blackhole.txt"; record FAIL "Install BlackHole (virtual audio)" "brew failed"; }
-retry brew install switchaudio-osx sox > "$OUT/brew-tools.txt" 2>&1 \
+# Homebrew has no ready-made sox for Intel Macs any more: it built sox and its parts from
+# source, cmake included, which took 34 of the job's minutes (2 Jan 2027). conda-forge has one.
+conda_sox() {
+  local mm="$RUNNER_TEMP/micromamba" tool
+  curl -fsSL --max-time 120 -o "$mm" \
+    https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-osx-64 || return 1
+  echo "0d6a447ffb45a422089b10da0ee284a975e3c511e8445d561ce527626c542324  $mm" | shasum -a 256 -c - || return 1
+  chmod +x "$mm"
+  MAMBA_ROOT_PREFIX="$RUNNER_TEMP/mamba" "$mm" create -y -q -p "$RUNNER_TEMP/sox" -c conda-forge \
+    --override-channels sox=14.4.2 || return 1
+  for tool in sox rec play soxi; do sudo ln -sf "$RUNNER_TEMP/sox/bin/$tool" "/usr/local/bin/$tool"; done
+  sox --version
+}
+tools="switchaudio-osx sox"
+if [ "$(uname -m)" = x86_64 ] && conda_sox > "$OUT/conda-sox.txt" 2>&1; then tools=switchaudio-osx; fi
+retry brew install $tools > "$OUT/brew-tools.txt" 2>&1 \
   || { tail -n 20 "$OUT/brew-tools.txt"; record FAIL "Install SwitchAudioSource and sox" "brew failed"; }
 # coreaudiod only loads new drivers when it starts.
 sudo killall coreaudiod 2>/dev/null || true

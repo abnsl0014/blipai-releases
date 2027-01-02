@@ -48,6 +48,7 @@ sign-in and dictation are skipped with a warning, and everything else still runs
 | Permissions | `grant-permissions.sh` | Grants Microphone, Accessibility, Input Monitoring and Automation of System Events, as a person does during onboarding, and System Audio Recording, which meeting notes ask for the first time a meeting starts (the call's audio is recorded with a Core Audio tap). |
 | The app | `run-app.sh` | See below. |
 | Cursor-aware first letter | `cursor-case.sh` (from `run-app.sh`) | See "Cursor-aware first letter" below. |
+| Languages | `languages.sh` (from `run-app.sh`), `../languages/` | Dictation in five languages on Auto-detect, and the app's language detector on its own. See `../languages/README.md`. |
 | Meeting notes | `meeting.sh` (from `run-app.sh`), `../meeting-check.py`, `../meeting-transcript.py`, `../meeting-script.json` | See "Meeting notes" below. |
 | Language flag | `language-flag.sh` (from `run-app.sh`), `../pill-flag.py` | With two Quick switch languages the active one's flag sits in a circle left of the pill for the whole dictation: a real dictation with a screenshot 1 s in, one 3 s later and one when the pill is gone, compared there. With one language there is no color there. Both dictations must type their text. |
 | Call detection | `call-detect.sh` (from `run-app.sh`), `../call-detect.py`, `click.swift`, `ui-where.applescript` | See "Call detection" below. |
