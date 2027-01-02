@@ -56,7 +56,7 @@ permissions:
 
 # One run at a time: every run signs in to the same test account.
 concurrency:
-  group: mac-intel-trace
+  group: mac-taps-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:

@@ -173,6 +173,7 @@ else record FAIL "Relaunches signed in" "the app exited"; collect_crash_reports;
 if wait_until 20 key_server_running; then record PASS "Fn key listener running (MacKeyServer)" ""
 else record FAIL "Fn key listener running (MacKeyServer)" "not started: push-to-talk can't work"; fi
 ui_dump home
+source "$here/tap-probe.sh"
 source "$here/languages.sh"
 if [ "${CHECKS:-}" = languages ]; then   # only this stage (the workflow's `checks` input)
   languages_stage keep

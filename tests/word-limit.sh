@@ -94,7 +94,7 @@ fi
 
 # TRACE (not for merging): when each thing happened, in the run's notes.
 TR="$OUT/wl-trace.txt"; : > "$TR"
-tr_at() { echo "$(date +%T) $*" >> "$TR"; }
+tr_at() { echo "$(date +%T) $* [$("$RUNNER_TEMP/taps" MacKeyServer 2> /dev/null | paste -sd';' -)]" >> "$TR"; }
 tr_busy() { tr_at "busy: $(uptime | sed 's/.*load/load/'); $(top -l 2 -n 6 -o cpu -stats command,cpu 2> /dev/null | tail -n 6 | awk '{printf "%s, ", $0}')"; }
 tr_alive() {  # how long Blip's main process takes to answer one small question
   local a b; a=$(python3 -c 'import time; print(time.time())')
