@@ -26,6 +26,7 @@ SUPABASE_KEY="${SUPABASE_KEY:-sb_publishable_TCu8hwzGitgxmzCu2rYHiA_6r3MImeD}"
 
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
 muted() { osa -e 'output muted of (get volume settings)' 2>/dev/null || echo unknown; }
+source "$here/listener-line.sh"
 key_server_running() { pgrep -f 'MacKeyServer' > /dev/null; }
 signed_in() {
   local config; config=$(app_config)
