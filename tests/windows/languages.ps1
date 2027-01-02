@@ -58,7 +58,7 @@ function Language-Dictation([string]$Code, [string]$Name, [string]$Want) {   # $
 
 # --- "Which languages do you speak?" --------------------------------------------------------
 $PickerTitle = 'Which languages do you speak?'
-function Picker-In-Build { (App-Has '"language-picker-main.js"') -and (App-Has '"language_detect"') }   # has it, and switched on in this test build
+function Picker-In-Build { (App-Has '"language-picker-main.js"') -and ($script:LangByAccount -or (App-Has '"language_detect"')) }   # has it, and it is on: in this test build, or for the account (below)
 function Picker-Settings([string]$What) { "$(python (Join-Path $Clips 'settings.py') (App-Config) $What)" }
 function Picker-Shown([string]$Name) { Ui-Dump $Name; return (Ui-Text $Name).Contains($PickerTitle) }
 function Picker-Front { W uia-press $APP_PROCESS 'Home' | Out-Null; Start-Sleep -Seconds 1 }   # a click in Blip's window: the card waits until it is in front
@@ -135,6 +135,68 @@ function Picker-Stage {
   $script:Had = $had
 }
 
+# --- Switched on for one account ------------------------------------------------------------
+# As in ../languages/account-flag.sh (Mac and Linux), which says why: for a build where the feature is off.
+$AF_PORT = 47641
+$AF_TOOL = Join-Path $PSScriptRoot '..\word-limit.py'
+$AF = 'Languages, by account:'
+$script:LangByAccount = $false
+function Account-Flag-Saved {   # what the app has noted down about the account
+  "$(python -c "import json, sys; print('on' if (json.load(open(sys.argv[1], encoding='utf-8')).get('betaAccess') or {}).get('languageDetect') else 'off')" (App-Config) 2>$null)"
+}
+function Account-Flag-Count { "$(python $AF_TOOL count $AF_PORT beta 2>$null)" }
+function Account-Flag-None-Used([string]$Check, [int]$Before) {
+  $lines = @(Lang-Lines); $saved = Account-Flag-Saved
+  if ($lines.Count -eq $Before -and $saved -eq 'off') { Record PASS $Check 'dictated on Auto-detect; the detector did nothing' }
+  else { Record FAIL $Check "the app noted: $saved; detector: $(if ($lines.Count) { $lines[-1] })" }
+}
+function Account-Flag-Off-Check {
+  $before = @(Lang-Lines).Count
+  Restart-With 'auto' 'de,es,hi'
+  Picker-Front; Start-Sleep -Seconds 6
+  if (Picker-Shown 'account-off') { Record FAIL "$AF no card without the flag" 'it was shown' }
+  elseif (-not (Ui-Text 'account-off')) { Record WARN "$AF no card without the flag" "the window's text couldn't be read" }
+  else { Record PASS "$AF no card without the flag" '' }
+  $script:LangNote = ' (account without the flag)'; Language-Dictation 'de' 'German' 'de'; $script:LangNote = ''
+  Account-Flag-None-Used "$AF off without the flag" $before
+}
+function Account-Flag-End {
+  Remove-Item Env:BACKEND_URL -ErrorAction SilentlyContinue
+  $script:LangByAccount = $false; $script:LangOn = $false
+  if ($script:AfServer) { Stop-Process -Id $script:AfServer.Id -Force -ErrorAction SilentlyContinue; $script:AfServer = $null }
+}
+function Account-Flag-On {   # $true once the app has taken it
+  $log = Join-Path $OUT 'account-flag-requests.log'
+  $script:AfServer = Start-Process -FilePath python -ArgumentList "`"$AF_TOOL`"", 'serve', $AF_PORT, "`"$log`"" -PassThru -WindowStyle Hidden `
+    -RedirectStandardError (Join-Path $OUT 'account-flag-server.log')
+  $ready = ''
+  foreach ($i in 1..6) { Start-Sleep -Seconds 1; $ready = "$(python $AF_TOOL ready $AF_PORT 2>&1)"; if ($ready -match 'both servers answer') { break } }
+  if ($ready -notmatch 'both servers answer') {
+    Record FAIL "$AF the test's server reaches the real one" "a test problem, nothing about the app: $($ready.Substring(0, [math]::Min(200, $ready.Length)))"
+    Account-Flag-End; return $false
+  }
+  python $AF_TOOL set $AF_PORT beta=language_detect | Out-Null
+  $env:BACKEND_URL = "http://127.0.0.1:$AF_PORT"   # for every start of the app until Account-Flag-End
+  Restart-With 'auto' 'de,es,hi'
+  Picker-Front
+  if (Wait-Until 30 { (Account-Flag-Saved) -eq 'on' }) { Record PASS "$AF on after reopening Blip once" "the profile was read $(Account-Flag-Count) time(s)" }
+  else {
+    Record FAIL "$AF on after reopening Blip once" "the app noted: $(Account-Flag-Saved); profile read $(Account-Flag-Count) time(s)"
+    Account-Flag-End; return $false
+  }
+  $script:LangOn = $true; $script:LangByAccount = $true
+  return $true
+}
+function Account-Flag-Removed-Check {
+  Account-Flag-End
+  Restart-With 'auto' 'de,es,hi'
+  Picker-Front
+  Wait-Until 30 { (Account-Flag-Saved) -eq 'off' } | Out-Null
+  $before = @(Lang-Lines).Count
+  $script:LangNote = ' (flag removed)'; Language-Dictation 'de' 'German' 'de'; $script:LangNote = ''
+  Account-Flag-None-Used "$AF off again once the flag is removed" $before
+}
+
 function Languages-Stage([switch]$Keep) {
   if (-not (App-Has '"language-detect"')) { Record SKIP 'Dictating in several languages' 'this version has no language detector'; return }
   $script:LangOn = App-Has '"language_detect"'   # baked into this test build (build-flags.json)
@@ -148,12 +210,22 @@ function Languages-Stage([switch]$Keep) {
     if (@(Lang-Lines).Count -eq 0) { Record PASS 'Detector stays out when a language is chosen' "no detector lines in the app's log so far" }
     else { Record FAIL 'Detector stays out when a language is chosen' "$(@(Lang-Lines)[-1])" }
   }
-  Restart-With 'auto' 'de,es,hi'
+  # Not in this build's flags, as in a real release: then it is on by account.
+  if (-not $script:LangOn -and (App-Has '"language-picker-main.js"')) {
+    Account-Flag-Off-Check
+    $mine = $script:Had
+    $on = @(Account-Flag-On)[-1]   # (only the answer, whatever else the steps print)
+    $script:Had = $mine
+    if (-not $on) { $was = $mine -split ' ', 2; Restart-With $was[0] "$($was[1])"; return }
+  } else {
+    Restart-With 'auto' 'de,es,hi'
+  }
   Language-Dictation 'en' 'English' 'en'
   Language-Dictation 'de' 'German' 'de'
   Language-Dictation 'es' 'Spanish' 'es'
   Language-Dictation 'hi' 'Hindi' 'hi'
   Language-Dictation 'fr' 'French (not on the list)' 'auto'
   Picker-Stage
+  if ($script:LangByAccount) { $mine = $script:Had; Account-Flag-Removed-Check; $script:Had = $mine }
   if (-not $Keep) { $was = $script:Had -split ' ', 2; Restart-With $was[0] "$($was[1])" }
 }

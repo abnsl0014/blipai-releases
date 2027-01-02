@@ -37,7 +37,7 @@ where=$(cat "$OUT/distro.txt" 2>/dev/null || distro)
 # The languages stage in one note on the run's page (also readable through GitHub's API).
 languages=$(awk -F'\t' '$2 ~ /etector|^Auto-detect:/ && $2 !~ /picked on the card/ {print $1 "  " $2 "  " $3}' "$RESULTS" | redact | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
 [ -n "$languages" ] && echo "::notice title=Languages::$languages"
-picker=$(awk -F'\t' '$2 ~ /^Languages:|picked on the card/ {print $1 "  " $2 "  " $3}' "$RESULTS" | redact | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+picker=$(awk -F'\t' '$2 ~ /^Languages[:,]|picked on the card/ {print $1 "  " $2 "  " $3}' "$RESULTS" | redact | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
 [ -n "$picker" ] && echo "::notice title=Languages picked::$picker"
 
 echo "$pass passed, $fail failed, $warn warnings, $skip skipped${DESKTOP:+, $harness harness problems}"

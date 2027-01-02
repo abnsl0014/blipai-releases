@@ -7,9 +7,9 @@ PICKER_TITLE="Which languages do you speak?"
 HOME_WINDOW="Blip AI"
 
 picker_asar() { if [ "$(uname)" = Darwin ]; then echo "$APP/Contents/Resources/app.asar"; else echo "${APP_ASAR:-}"; fi; }
-picker_in_build() {  # the app has it, and this test build has it switched on (build-flags.json)
+picker_in_build() {  # the app has it, and it is on: in this test build (build-flags.json), or for the account (account-flag.sh)
   local asar; asar=$(picker_asar)
-  [ -n "$asar" ] && grep -qaF '"language-picker-main.js"' "$asar" && grep -qaF '"language_detect"' "$asar"
+  [ -n "$asar" ] && grep -qaF '"language-picker-main.js"' "$asar" && { [ -n "${LANG_BY_ACCOUNT:-}" ] || grep -qaF '"language_detect"' "$asar"; }
 }
 picker_settings() { python3 "$here/../languages/settings.py" "$(app_config)" "$1"; }
 picker_press() {  # picker_press LABEL [WINDOW]

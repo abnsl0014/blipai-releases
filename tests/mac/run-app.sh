@@ -16,6 +16,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/lib.sh"
 source "$here/../languages/picker.sh"
+source "$here/../languages/account-flag.sh"
 touch "$OUT/.started"
 
 # Public values the app itself ships with (auth.js): the Supabase project and its

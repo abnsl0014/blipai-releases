@@ -12,6 +12,7 @@ recordings.
 | `score.py` | How much of a clip's sentence is in the typed text. A text in the wrong language scores near 0. |
 | `settings.py` | Reads the language settings from the app's `config.json`. |
 | `picker.sh` | "Which languages do you speak?" on the Mac and Linux. |
+| `account-flag.sh` | The feature switched on for one account, on the Mac and Linux. |
 | `../mac/languages.sh`, `../linux/languages.sh`, `../windows/languages.ps1` | The stage itself. |
 
 The stage runs `detector.js`, then sets the app to Auto-detect with German, Spanish and Hindi
@@ -23,8 +24,16 @@ as its quick-switch favorites and dictates:
 | French, which is not on the list | `auto` (not sure, Whisper decides) | French |
 
 Saying `auto` for a listed language is a warning, not a failure: Whisper then guesses, as it
-does without the detector. In a build where the feature is off, only the typed text is checked.
-A version without the detector skips the stage.
+does without the detector. A version without the detector skips the stage.
+
+## Switched on by account
+
+In a real release the feature is off, and on only for accounts whose `beta_features` list (in the
+backend's database) has `language_detect`. The app reads the list each time its window opens. In
+such a build the stage first checks that nothing happens without the flag (no card, no detector),
+then runs all of the above with it, and then checks that it is off again once the flag is gone. The
+test account in the database is not touched: `../word-limit.py` stands between the app and the real
+backend and adds the flag to the answer.
 
 ## "Which languages do you speak?"
 
@@ -38,7 +47,7 @@ chosen language; two or three are the favorites with Auto-detect on.
 | Auto-detect | The card is there once; Skip changes nothing; it does not come back after a restart |
 | Auto-detect, picks German and Spanish on the card | They are saved, and dictation in each comes out in that language |
 
-A build without it, or with the feature off, skips these.
+A build without it skips these; a build with the feature off skips the onboarding row.
 
 To run only this stage (a few minutes): Actions → a release test → **Run workflow** →
 `checks: languages`.

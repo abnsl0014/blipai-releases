@@ -18,6 +18,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/lib.sh"
 source "$here/../languages/picker.sh"
+source "$here/../languages/account-flag.sh"
 [ -n "$DESKTOP" ] && source "$here/onboarding.sh"
 touch "$OUT/.started"
 # The report runs outside a distro container, so leave the app's log (redacted there) and

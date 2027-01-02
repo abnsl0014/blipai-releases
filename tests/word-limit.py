@@ -10,11 +10,13 @@ real servers unchanged, except what the test turns on:
   plan=down            it fails, as when the backend is down
   refuse=fused         the speech server refuses a dictation for the word limit on the usual route
   refuse=all           and on the older route the app falls back to
+  beta=language_detect the account's profile also lists this beta feature, as if it had been added to the
+                       account in the database; beta= takes it away again
 So the test account's plan and counters are never changed, and nobody pays for anything.
 
   word-limit.py serve PORT LOG    both servers: the backend on PORT, the speech server on PORT+1
   word-limit.py set PORT plan=over refuse=none
-  word-limit.py count PORT NAME   how many: checks, over, refused, fused, older, forwarded, errors
+  word-limit.py count PORT NAME   how many: checks, over, refused, fused, older, beta, forwarded, errors
   word-limit.py ready PORT        exit 0 if the real servers answer through it
 LOG gets one line per request: time, server, method, path, status. No headers, tokens or bodies.
 """
@@ -31,6 +33,7 @@ BACKEND = "mantra-backend-app.azurewebsites.net"
 SPEECH = "proxy.tryblipai.com"
 FUSED = "/v1/transcribe-and-polish"
 OLDER = "/audio/transcriptions"
+PROFILE = "/api/blipai/auth/me"
 HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-connection", "host",
        "content-length", "expect"}
 # What the backend's can_use_words() answers (remaining goes below zero past the limit).
@@ -43,7 +46,7 @@ PLANS = {
 # What the speech proxy answers (cloudflare-proxy/src/index.js).
 REFUSAL = {"error": "Weekly word limit reached", "words_used_this_week": 2104, "weekly_word_limit": 2000, "remaining": 0}
 
-state = {"plan": "real", "refuse": "none"}
+state = {"plan": "real", "refuse": "none", "beta": ""}
 counts = {}
 lock = threading.Lock()
 log_file = None
@@ -142,11 +145,19 @@ class Handler(BaseHTTPRequestHandler):
             headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
             headers["Host"] = host
             headers["Content-Length"] = str(len(body))
+            beta = state["beta"] if host == BACKEND and self.command == "GET" and self.path.split("?")[0] == PROFILE else ""
+            if beta:   # the answer is changed below, so it has to come uncompressed
+                headers = {k: v for k, v in headers.items() if k.lower() not in ("accept-encoding", "if-none-match")}
             conn.request(self.command, self.path, body=body if body or self.command in ("POST", "PUT", "PATCH") else None, headers=headers)
             r = conn.getresponse()
             data = r.read()
             count("forwarded")
-            note(self.server.name, self.command, self.path, r.status)
+            note(self.server.name, self.command, self.path, "%s%s" % (r.status, " + %s (test)" % beta if beta else ""))
+            if beta and r.status == 200:
+                profile = json.loads(data)
+                profile["beta_features"] = [f for f in profile.get("beta_features") or [] if f != beta] + [beta]
+                data = json.dumps(profile).encode()
+                count("beta")
             self.reply(r.status, data, [(k, v) for k, v in r.getheaders() if k.lower() not in HOP])
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True

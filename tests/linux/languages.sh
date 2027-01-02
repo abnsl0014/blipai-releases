@@ -56,12 +56,21 @@ languages_stage() {
     if [ -z "$(lang_lines)" ]; then record PASS "Detector stays out when a language is chosen" "no detector lines in the app's log so far"
     else record FAIL "Detector stays out when a language is chosen" "$(lang_lines | tail -n 1)"; fi
   fi
-  restart_with auto de,es,hi
+  # Not in this build's flags, as in a real release: then it is on by account (../languages/account-flag.sh).
+  if [ -z "$LANG_ON" ] && grep -qaF '"language-picker-main.js"' "$asar"; then
+    account_flag_off_check
+    had="$HAD"
+    account_flag_on || { read -r was favorites <<< "$had"; restart_with "$was" "$favorites"; return; }
+    HAD="$had"
+  else
+    restart_with auto de,es,hi
+  fi
   language_dictation en English en
   language_dictation de German de
   language_dictation es Spanish es
   language_dictation hi Hindi hi
   language_dictation fr "French (not on the list)" auto
   picker_stage
+  if [ -n "${LANG_BY_ACCOUNT:-}" ]; then had="$HAD"; account_flag_removed_check; HAD="$had"; fi
   [ "${1:-}" = keep ] || { read -r was favorites <<< "$HAD"; restart_with "$was" "$favorites"; }
 }
